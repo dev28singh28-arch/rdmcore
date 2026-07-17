@@ -13,6 +13,7 @@ import OwnerStaff from "@/pages/owner/staff";
 import OwnerPlans from "@/pages/owner/plans";
 import OwnerAttendance from "@/pages/owner/attendance";
 import OwnerPayments from "@/pages/owner/payments";
+import OwnerExpenses from "@/pages/owner/expenses";
 import OwnerReports from "@/pages/owner/reports";
 import OwnerSettings from "@/pages/owner/settings";
 import OwnerProfile from "@/pages/owner/profile";
@@ -60,6 +61,7 @@ export function App() {
             <Route path="/owner/plans" element={<OwnerPlans />} />
             <Route path="/owner/attendance" element={<OwnerAttendance />} />
             <Route path="/owner/payments" element={<OwnerPayments />} />
+            <Route path="/owner/expenses" element={<OwnerExpenses />} />
             <Route path="/owner/reports" element={<OwnerReports />} />
             <Route path="/owner/settings" element={<OwnerSettings />} />
             <Route path="/owner/profile" element={<OwnerProfile />} />
