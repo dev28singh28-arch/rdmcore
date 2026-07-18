@@ -1,6 +1,3 @@
-import { PlaceholderPage } from "@/components/shared/placeholder-page";
-export default function OwnerReports() {
-  return <PlaceholderPage title="Reports" description="Revenue, attendance, and membership analytics and exports." badge="Operations" />;
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CreditCard, Receipt, TrendingDown, TrendingUp } from "lucide-react";
 import { format, isValid, parseISO } from "date-fns";

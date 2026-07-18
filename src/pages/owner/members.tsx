@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   MoreHorizontal,
   Plus,
@@ -7,6 +7,7 @@ import {
   Pencil,
   Trash2,
 } from "lucide-react";
+import { format, parseISO } from "date-fns";
 import { PageHeader } from "@/components/shared/page-header";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -20,6 +21,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { Spinner } from "@/components/ui/spinner";
 import {
   Table,
   TableBody,
@@ -28,68 +30,20 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { supabase } from "@/lib/supabase";
 import { cn } from "@/lib/utils";
 
 type MemberStatus = "active" | "expired";
 type FilterValue = "all" | MemberStatus;
 
-interface Member {
+interface MemberRow {
   id: string;
-  name: string;
+  full_name: string;
   phone: string;
-  plan: string;
-  status: MemberStatus;
-  expiryDate: string;
-  initials: string;
+  membership_plan: string;
+  status: string;
+  expiry_date: string;
 }
-
-const MEMBERS: Member[] = [
-  {
-    id: "1",
-    name: "Emma Wilson",
-    phone: "+1 (555) 234-8910",
-    plan: "Premium",
-    status: "active",
-    expiryDate: "Aug 14, 2026",
-    initials: "EW",
-  },
-  {
-    id: "2",
-    name: "James Carter",
-    phone: "+1 (555) 876-4521",
-    plan: "Standard",
-    status: "active",
-    expiryDate: "Sep 22, 2026",
-    initials: "JC",
-  },
-  {
-    id: "3",
-    name: "Sofia Martinez",
-    phone: "+1 (555) 412-7789",
-    plan: "Basic",
-    status: "expired",
-    expiryDate: "Jun 15, 2026",
-    initials: "SM",
-  },
-  {
-    id: "4",
-    name: "Noah Thompson",
-    phone: "+1 (555) 903-1167",
-    plan: "Premium",
-    status: "active",
-    expiryDate: "Dec 3, 2026",
-    initials: "NT",
-  },
-  {
-    id: "5",
-    name: "Aisha Kumar",
-    phone: "+1 (555) 667-3344",
-    plan: "Standard",
-    status: "expired",
-    expiryDate: "May 28, 2026",
-    initials: "AK",
-  },
-];
 
 const FILTERS: { label: string; value: FilterValue }[] = [
   { label: "All", value: "all" },
@@ -97,18 +51,43 @@ const FILTERS: { label: string; value: FilterValue }[] = [
   { label: "Expired", value: "expired" },
 ];
 
-function MemberStatusBadge({ status }: { status: MemberStatus }) {
+function getInitials(name: string): string {
+  return name
+    .split(" ")
+    .filter(Boolean)
+    .map((part) => part[0])
+    .slice(0, 2)
+    .join("")
+    .toUpperCase();
+}
+
+function formatDisplayDate(date: string): string {
+  try {
+    return format(parseISO(date), "MMM d, yyyy");
+  } catch {
+    return date;
+  }
+}
+
+function normalizeStatus(status: string | null | undefined): MemberStatus | null {
+  const normalized = status?.trim().toLowerCase();
+  return normalized === "active" || normalized === "expired" ? normalized : null;
+}
+
+function MemberStatusBadge({ status }: { status: string }) {
+  const normalizedStatus = normalizeStatus(status);
+
   return (
     <Badge
-      variant={status === "active" ? "default" : "secondary"}
+      variant={normalizedStatus === "active" ? "default" : "secondary"}
       className={cn(
-        status === "active" &&
+        normalizedStatus === "active" &&
           "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-400",
-        status === "expired" &&
+        normalizedStatus === "expired" &&
           "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-400"
       )}
     >
-      {status === "active" ? "Active" : "Expired"}
+      {normalizedStatus ? `${normalizedStatus[0].toUpperCase()}${normalizedStatus.slice(1)}` : status}
     </Badge>
   );
 }
@@ -142,21 +121,50 @@ function MemberActionsMenu() {
 }
 
 export default function OwnerMembers() {
+  const [members, setMembers] = useState<MemberRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [activeFilter, setActiveFilter] = useState<FilterValue>("all");
 
-  const filteredMembers = MEMBERS.filter((member) => {
-    const matchesFilter =
-      activeFilter === "all" || member.status === activeFilter;
-    const query = searchQuery.trim().toLowerCase();
-    const matchesSearch =
-      query.length === 0 ||
-      member.name.toLowerCase().includes(query) ||
-      member.phone.includes(query) ||
-      member.plan.toLowerCase().includes(query);
+  const loadMembers = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
 
-    return matchesFilter && matchesSearch;
-  });
+    const { data, error } = await supabase
+      .from("members")
+      .select("id, full_name, phone, membership_plan, status, expiry_date")
+      .order("full_name", { ascending: true });
+
+    if (error) {
+      setMembers([]);
+      setLoadError(error.message);
+      setLoading(false);
+      return;
+    }
+
+    setMembers((data as MemberRow[]) ?? []);
+    setLoading(false);
+  }, []);
+
+  useEffect(() => {
+    void loadMembers();
+  }, [loadMembers]);
+
+  const filteredMembers = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+
+    return members.filter((member) => {
+      const matchesFilter = activeFilter === "all" || normalizeStatus(member.status) === activeFilter;
+      const matchesSearch =
+        query.length === 0 ||
+        member.full_name.toLowerCase().includes(query) ||
+        member.phone.includes(query) ||
+        member.membership_plan.toLowerCase().includes(query);
+
+      return matchesFilter && matchesSearch;
+    });
+  }, [activeFilter, members, searchQuery]);
 
   return (
     <div className="flex flex-1 flex-col gap-6">
@@ -206,62 +214,60 @@ export default function OwnerMembers() {
                   <TableHead className="w-[60px] pl-4">Photo</TableHead>
                   <TableHead>Name</TableHead>
                   <TableHead className="hidden md:table-cell">Phone</TableHead>
-                  <TableHead className="hidden sm:table-cell">
-                    Membership Plan
-                  </TableHead>
+                  <TableHead className="hidden sm:table-cell">Membership Plan</TableHead>
                   <TableHead>Status</TableHead>
-                  <TableHead className="hidden lg:table-cell">
-                    Expiry Date
-                  </TableHead>
-                  <TableHead className="w-[60px] pr-4 text-right">
-                    Actions
-                  </TableHead>
+                  <TableHead className="hidden lg:table-cell">Expiry Date</TableHead>
+                  <TableHead className="w-[60px] pr-4 text-right">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {filteredMembers.map((member) => (
-                  <TableRow key={member.id}>
-                    <TableCell className="pl-4">
-                      <Avatar size="sm">
-                        <AvatarFallback className="text-xs font-medium">
-                          {member.initials}
-                        </AvatarFallback>
-                      </Avatar>
-                    </TableCell>
-                    <TableCell>
-                      <div className="min-w-0">
-                        <p className="truncate font-medium text-foreground">
-                          {member.name}
-                        </p>
-                        <p className="truncate text-xs text-muted-foreground sm:hidden">
-                          {member.plan}
-                        </p>
-                      </div>
-                    </TableCell>
-                    <TableCell className="hidden text-muted-foreground md:table-cell">
-                      {member.phone}
-                    </TableCell>
-                    <TableCell className="hidden sm:table-cell">
-                      {member.plan}
-                    </TableCell>
-                    <TableCell>
-                      <MemberStatusBadge status={member.status} />
-                    </TableCell>
-                    <TableCell className="hidden text-muted-foreground lg:table-cell">
-                      {member.expiryDate}
-                    </TableCell>
-                    <TableCell className="pr-4 text-right">
-                      <MemberActionsMenu />
+                {loading ? (
+                  <TableRow>
+                    <TableCell colSpan={7} className="h-32 text-center">
+                      <Spinner className="mx-auto size-5" />
                     </TableCell>
                   </TableRow>
-                ))}
+                ) : loadError ? (
+                  <TableRow>
+                    <TableCell colSpan={7} className="h-32 text-center text-sm text-destructive">
+                      {loadError}
+                    </TableCell>
+                  </TableRow>
+                ) : filteredMembers.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={7} className="h-32 text-center text-sm text-muted-foreground">
+                      No members found.
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  filteredMembers.map((member) => (
+                    <TableRow key={member.id}>
+                      <TableCell className="pl-4">
+                        <Avatar size="sm">
+                          <AvatarFallback className="text-xs font-medium">{getInitials(member.full_name)}</AvatarFallback>
+                        </Avatar>
+                      </TableCell>
+                      <TableCell>
+                        <div className="min-w-0">
+                          <p className="truncate font-medium text-foreground">{member.full_name}</p>
+                          <p className="truncate text-xs text-muted-foreground sm:hidden">{member.membership_plan}</p>
+                        </div>
+                      </TableCell>
+                      <TableCell className="hidden text-muted-foreground md:table-cell">{member.phone}</TableCell>
+                      <TableCell className="hidden sm:table-cell">{member.membership_plan}</TableCell>
+                      <TableCell><MemberStatusBadge status={member.status} /></TableCell>
+                      <TableCell className="hidden text-muted-foreground lg:table-cell">{formatDisplayDate(member.expiry_date)}</TableCell>
+                      <TableCell className="pr-4 text-right"><MemberActionsMenu /></TableCell>
+                    </TableRow>
+                  ))
+                )}
               </TableBody>
             </Table>
           </div>
 
-          <p className="text-xs text-muted-foreground">
-            Showing {filteredMembers.length} of {MEMBERS.length} members
-          </p>
+          {!loading && !loadError && (
+            <p className="text-xs text-muted-foreground">Showing {filteredMembers.length} of {members.length} members</p>
+          )}
         </CardContent>
       </Card>
     </div>

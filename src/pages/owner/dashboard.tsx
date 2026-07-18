@@ -1,3 +1,5 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   Users,
   CreditCard,
@@ -5,63 +7,127 @@ import {
   TrendingUp,
   UserCog,
   Activity,
+  Receipt,
+  Wallet,
 } from "lucide-react";
 import { PageHeader } from "@/components/shared/page-header";
 import { StatCard } from "@/components/shared/stat-card";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-
+import { Spinner } from "@/components/ui/spinner";
 import { Separator } from "@/components/ui/separator";
 import { useAuth } from "@/lib/auth-context";
+import { supabase } from "@/lib/supabase";
 
-const STAT_DATA = [
-  {
-    title: "Total Members",
-    value: "248",
-    description: "Active gym members",
-    icon: <Users className="size-4" />,
-    trend: { value: 12, label: "vs last month" },
-  },
-  {
-    title: "Monthly Revenue",
-    value: "$18,420",
-    description: "Collected this month",
-    icon: <CreditCard className="size-4" />,
-    trend: { value: 8.2, label: "vs last month" },
-  },
-  {
-    title: "Today's Attendance",
-    value: "73",
-    description: "Check-ins today",
-    icon: <CalendarCheck className="size-4" />,
-    trend: { value: -3.1, label: "vs yesterday" },
-  },
-  {
-    title: "Active Staff",
-    value: "12",
-    description: "Trainers & receptionists",
-    icon: <UserCog className="size-4" />,
-    trend: { value: 0, label: "no change" },
-  },
-];
+interface PaymentRow {
+  amount: number;
+  payment_status: "Paid" | "Pending";
+}
 
-const RECENT_ACTIVITY = [
-  { type: "join", name: "Emma Wilson", time: "2 min ago", badge: "New Member" },
-  { type: "payment", name: "James Carter", time: "15 min ago", badge: "Payment" },
-  { type: "checkin", name: "Sofia Martinez", time: "32 min ago", badge: "Check-in" },
-  { type: "plan", name: "Noah Thompson", time: "1 hr ago", badge: "Plan Upgrade" },
-  { type: "join", name: "Aisha Kumar", time: "2 hr ago", badge: "New Member" },
-];
+interface ExpenseRow {
+  amount: number;
+}
 
-const BADGE_COLORS: Record<string, string> = {
-  "New Member": "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400",
-  "Payment": "bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400",
-  "Check-in": "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400",
-  "Plan Upgrade": "bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400",
-};
+interface MemberStatusRow {
+  status: string | null;
+}
+
+interface DashboardSummary {
+  totalMembers: number;
+  activeMembers: number;
+  totalStaff: number;
+  totalRevenue: number;
+  totalExpenses: number;
+  netProfit: number;
+  pendingPayments: number;
+}
+
+function formatCurrency(value: number): string {
+  return new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+    maximumFractionDigits: 0,
+  }).format(value);
+}
 
 export default function OwnerDashboard() {
   const { profile } = useAuth();
+  const navigate = useNavigate();
+  const [summary, setSummary] = useState<DashboardSummary | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const loadDashboard = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+
+    const [membersResult, staffResult, paymentsResult, expensesResult] = await Promise.all([
+      supabase.from("members").select("status"),
+      supabase.from("staff").select("id", { count: "exact", head: true }),
+      supabase.from("payments").select("amount, payment_status"),
+      supabase.from("expenses").select("amount"),
+    ]);
+
+    const error = membersResult.error
+      ?? staffResult.error
+      ?? paymentsResult.error
+      ?? expensesResult.error;
+
+    if (error) {
+      setLoadError(error.message);
+      setLoading(false);
+      return;
+    }
+
+    const members = (membersResult.data as MemberStatusRow[]) ?? [];
+    const payments = (paymentsResult.data as PaymentRow[]) ?? [];
+    const expenses = (expensesResult.data as ExpenseRow[]) ?? [];
+    const totalRevenue = payments
+      .filter((payment) => payment.payment_status === "Paid")
+      .reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
+    const totalExpenses = expenses.reduce((sum, expense) => sum + Number(expense.amount || 0), 0);
+
+    setSummary({
+      totalMembers: members.length,
+      activeMembers: members.filter((member) => member.status?.trim().toLowerCase() === "active").length,
+      totalStaff: staffResult.count ?? 0,
+      totalRevenue,
+      totalExpenses,
+      netProfit: totalRevenue - totalExpenses,
+      pendingPayments: payments.filter((payment) => payment.payment_status === "Pending").length,
+    });
+    setLoading(false);
+  }, []);
+
+  useEffect(() => {
+    void loadDashboard();
+  }, [loadDashboard]);
+
+  const statData = useMemo(() => {
+    if (!summary) return [];
+
+    return [
+      { title: "Total Members", value: String(summary.totalMembers), description: "All registered members", icon: <Users className="size-4" /> },
+      { title: "Active Members", value: String(summary.activeMembers), description: "Members with active status", icon: <Users className="size-4" /> },
+      { title: "Total Staff", value: String(summary.totalStaff), description: "Trainers and receptionists", icon: <UserCog className="size-4" /> },
+      { title: "Total Revenue", value: formatCurrency(summary.totalRevenue), description: "Paid payments collected", icon: <CreditCard className="size-4" /> },
+      { title: "Total Expenses", value: formatCurrency(summary.totalExpenses), description: "All expenses recorded", icon: <Receipt className="size-4" /> },
+      { title: "Net Profit", value: formatCurrency(summary.netProfit), description: "Revenue minus expenses", icon: <TrendingUp className="size-4" /> },
+      { title: "Pending Payments", value: String(summary.pendingPayments), description: "Payment records awaiting collection", icon: <Wallet className="size-4" /> },
+    ];
+  }, [summary]);
+
+  const summaryItems = useMemo(() => {
+    if (!summary) return [];
+
+    return [
+      { name: "Membership", detail: `${summary.activeMembers} active of ${summary.totalMembers} members`, badge: "Members" },
+      { name: "Team", detail: `${summary.totalStaff} staff members recorded`, badge: "Staff" },
+      { name: "Revenue", detail: `${formatCurrency(summary.totalRevenue)} collected from paid payments`, badge: "Revenue" },
+      { name: "Expenses", detail: `${formatCurrency(summary.totalExpenses)} recorded in expenses`, badge: "Expenses" },
+      { name: "Outstanding", detail: `${summary.pendingPayments} payments pending`, badge: "Pending" },
+    ];
+  }, [summary]);
 
   return (
     <div className="flex flex-1 flex-col gap-6">
@@ -69,93 +135,85 @@ export default function OwnerDashboard() {
         title={`Good morning, ${profile?.full_name?.split(" ")[0] ?? "there"}`}
         description="Here's what's happening at Fitness Hub today."
         action={
-          <Button size="sm" className="gap-2">
+          <Button size="sm" className="gap-2" onClick={() => navigate("/owner/reports")}>
             <Activity className="size-3.5" />
             View Reports
           </Button>
         }
       />
 
-      {/* Stats Grid */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {STAT_DATA.map((stat) => (
-          <StatCard key={stat.title} {...stat} />
-        ))}
-      </div>
-
-      {/* Content Row */}
-      <div className="grid gap-4 lg:grid-cols-3">
-        {/* Recent Activity */}
-        <Card className="lg:col-span-2">
-          <CardHeader className="pb-3">
-            <div className="flex items-center justify-between">
-              <div>
-                <CardTitle className="text-base">Recent Activity</CardTitle>
-                <CardDescription className="mt-0.5">
-                  Latest updates across all operations
-                </CardDescription>
-              </div>
-              <Button variant="ghost" size="sm" className="text-xs text-primary">
-                View all
-              </Button>
-            </div>
-          </CardHeader>
-          <CardContent className="px-0">
-            <div className="flex flex-col">
-              {RECENT_ACTIVITY.map((item, i) => (
-                <div key={i}>
-                  <div className="flex items-center justify-between px-6 py-3">
-                    <div className="flex items-center gap-3">
-                      <div className="flex size-8 items-center justify-center rounded-full bg-muted">
-                        <Users className="size-3.5 text-muted-foreground" />
-                      </div>
-                      <div>
-                        <p className="text-sm font-medium text-foreground">
-                          {item.name}
-                        </p>
-                        <p className="text-xs text-muted-foreground">{item.time}</p>
-                      </div>
-                    </div>
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${BADGE_COLORS[item.badge] ?? ""}`}
-                    >
-                      {item.badge}
-                    </span>
-                  </div>
-                  {i < RECENT_ACTIVITY.length - 1 && (
-                    <Separator className="mx-6 w-auto" />
-                  )}
-                </div>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Quick Actions */}
+      {loading ? (
+        <div className="flex min-h-56 items-center justify-center">
+          <Spinner className="size-6" />
+        </div>
+      ) : loadError ? (
         <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base">Quick Actions</CardTitle>
-            <CardDescription className="mt-0.5">Common tasks</CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-2">
-            {[
-              { label: "Add New Member", icon: Users },
-              { label: "Record Payment", icon: CreditCard },
-              { label: "Mark Attendance", icon: CalendarCheck },
-              { label: "Generate Report", icon: TrendingUp },
-            ].map(({ label, icon: Icon }) => (
-              <Button
-                key={label}
-                variant="outline"
-                className="w-full justify-start gap-2 text-sm"
-              >
-                <Icon className="size-4 text-primary" />
-                {label}
-              </Button>
-            ))}
-          </CardContent>
+          <CardContent className="py-6 text-sm text-destructive">{loadError}</CardContent>
         </Card>
-      </div>
+      ) : (
+        <>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {statData.map((stat) => (
+              <StatCard key={stat.title} {...stat} />
+            ))}
+          </div>
+
+          <div className="grid gap-4 lg:grid-cols-3">
+            <Card className="lg:col-span-2">
+              <CardHeader className="pb-3">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <CardTitle className="text-base">Recent Activity</CardTitle>
+                    <CardDescription className="mt-0.5">Latest updates across all operations</CardDescription>
+                  </div>
+                  <Button variant="ghost" size="sm" className="text-xs text-primary" onClick={() => navigate("/owner/reports")}>View all</Button>
+                </div>
+              </CardHeader>
+              <CardContent className="px-0">
+                <div className="flex flex-col">
+                  {summaryItems.map((item, index) => (
+                    <div key={item.name}>
+                      <div className="flex items-center justify-between px-6 py-3">
+                        <div className="flex items-center gap-3">
+                          <div className="flex size-8 items-center justify-center rounded-full bg-muted">
+                            <Activity className="size-3.5 text-muted-foreground" />
+                          </div>
+                          <div>
+                            <p className="text-sm font-medium text-foreground">{item.name}</p>
+                            <p className="text-xs text-muted-foreground">{item.detail}</p>
+                          </div>
+                        </div>
+                        <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">{item.badge}</span>
+                      </div>
+                      {index < summaryItems.length - 1 && <Separator className="mx-6 w-auto" />}
+                    </div>
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base">Quick Actions</CardTitle>
+                <CardDescription className="mt-0.5">Common tasks</CardDescription>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-2">
+                {[
+                  { label: "Add New Member", icon: Users, href: "/owner/members" },
+                  { label: "Record Payment", icon: CreditCard, href: "/owner/payments" },
+                  { label: "Mark Attendance", icon: CalendarCheck, href: "/owner/attendance" },
+                  { label: "Generate Report", icon: TrendingUp, href: "/owner/reports" },
+                ].map(({ label, icon: Icon, href }) => (
+                  <Button key={label} variant="outline" className="w-full justify-start gap-2 text-sm" onClick={() => navigate(href)}>
+                    <Icon className="size-4 text-primary" />
+                    {label}
+                  </Button>
+                ))}
+              </CardContent>
+            </Card>
+          </div>
+        </>
+      )}
     </div>
   );
 }
