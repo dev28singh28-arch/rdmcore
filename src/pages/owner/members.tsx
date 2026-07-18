@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { MoveHorizontal as MoreHorizontal, Plus, Search, Eye, Pencil, Trash2, Loader as Loader2 } from "lucide-react";
+import { MoreHorizontal, Plus, Search, Eye, Pencil, Trash2, Loader2 } from "lucide-react";
 import { format, parseISO } from "date-fns";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/shared/page-header";
@@ -61,6 +61,7 @@ interface MemberRow {
   phone: string;
   membership_plan: string;
   status: string;
+  joining_date: string;
   expiry_date: string;
 }
 
@@ -70,8 +71,13 @@ interface MemberForm {
   fullName: string;
   phoneNumber: string;
   membershipPlan: string;
-  status: MemberStatus | "";
+  joiningDate: string;
   expiryDate: string;
+}
+
+interface PlanOption {
+  id: string;
+  plan_name: string;
 }
 
 type FormErrors = Partial<Record<keyof MemberForm, string>>;
@@ -80,24 +86,15 @@ const EMPTY_FORM: MemberForm = {
   fullName: "",
   phoneNumber: "",
   membershipPlan: "",
-  status: "",
+  joiningDate: "",
   expiryDate: "",
 };
-
-const STATUS_OPTIONS: MemberStatus[] = ["active", "expired"];
 
 const FILTERS: { label: string; value: FilterValue }[] = [
   { label: "All", value: "all" },
   { label: "Active", value: "active" },
   { label: "Expired", value: "expired" },
 ];
-
-const PLAN_OPTIONS = [
-  "Monthly",
-  "Quarterly",
-  "Half-Yearly",
-  "Yearly",
-] as const;
 
 function getInitials(name: string): string {
   return name
@@ -117,9 +114,20 @@ function formatDisplayDate(date: string): string {
   }
 }
 
-function normalizeStatus(status: string | null | undefined): MemberStatus | null {
-  const normalized = status?.trim().toLowerCase();
-  return normalized === "active" || normalized === "expired" ? normalized : null;
+function startOfToday(): Date {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  return today;
+}
+
+function computeStatusFromExpiry(expiryDate: string): MemberStatus {
+  if (!expiryDate) return "active";
+  try {
+    const expiry = parseISO(expiryDate);
+    return expiry < startOfToday() ? "expired" : "active";
+  } catch {
+    return "active";
+  }
 }
 
 function validateForm(form: MemberForm): FormErrors {
@@ -137,8 +145,8 @@ function validateForm(form: MemberForm): FormErrors {
     errors.membershipPlan = "Membership plan is required.";
   }
 
-  if (!form.status) {
-    errors.status = "Status is required.";
+  if (!form.joiningDate) {
+    errors.joiningDate = "Joining date is required.";
   }
 
   if (!form.expiryDate) {
@@ -148,20 +156,18 @@ function validateForm(form: MemberForm): FormErrors {
   return errors;
 }
 
-function MemberStatusBadge({ status }: { status: string }) {
-  const normalizedStatus = normalizeStatus(status);
-
+function MemberStatusBadge({ status }: { status: MemberStatus }) {
   return (
     <Badge
-      variant={normalizedStatus === "active" ? "default" : "secondary"}
+      variant={status === "active" ? "default" : "secondary"}
       className={cn(
-        normalizedStatus === "active" &&
+        status === "active" &&
           "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-400",
-        normalizedStatus === "expired" &&
+        status === "expired" &&
           "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-400"
       )}
     >
-      {normalizedStatus ? `${normalizedStatus[0].toUpperCase()}${normalizedStatus.slice(1)}` : status}
+      {`${status[0].toUpperCase()}${status.slice(1)}`}
     </Badge>
   );
 }
@@ -180,7 +186,7 @@ function MemberActionsMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon-sm" className="text-muted-foreground">
+        <Button variant="ghost" size="icon" className="text-muted-foreground">
           <MoreHorizontal className="size-4" />
           <span className="sr-only">Open member actions</span>
         </Button>
@@ -206,6 +212,7 @@ function MemberActionsMenu({
 
 export default function OwnerMembers() {
   const [members, setMembers] = useState<MemberRow[]>([]);
+  const [plans, setPlans] = useState<PlanOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
@@ -231,7 +238,7 @@ export default function OwnerMembers() {
 
     const { data, error } = await supabase
       .from("members")
-      .select("id, full_name, phone, membership_plan, status, expiry_date")
+      .select("id, full_name, phone, membership_plan, status, joining_date, expiry_date")
       .order("full_name", { ascending: true });
 
     if (error) {
@@ -245,15 +252,31 @@ export default function OwnerMembers() {
     setLoading(false);
   }, []);
 
+  const loadPlans = useCallback(async () => {
+    const { data, error } = await supabase
+      .from("membership_plans")
+      .select("id, plan_name")
+      .order("plan_name", { ascending: true });
+
+    if (error) {
+      setPlans([]);
+      return;
+    }
+
+    setPlans((data as PlanOption[]) ?? []);
+  }, []);
+
   useEffect(() => {
     void loadMembers();
-  }, [loadMembers]);
+    void loadPlans();
+  }, [loadMembers, loadPlans]);
 
   const filteredMembers = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
 
     return members.filter((member) => {
-      const matchesFilter = activeFilter === "all" || normalizeStatus(member.status) === activeFilter;
+      const computedStatus = computeStatusFromExpiry(member.expiry_date);
+      const matchesFilter = activeFilter === "all" || computedStatus === activeFilter;
       const matchesSearch =
         query.length === 0 ||
         member.full_name.toLowerCase().includes(query) ||
@@ -290,7 +313,7 @@ export default function OwnerMembers() {
 
     const { data, error } = await supabase
       .from("members")
-      .select("id, full_name, phone, membership_plan, status, expiry_date")
+      .select("id, full_name, phone, membership_plan, status, joining_date, expiry_date")
       .eq("id", member.id)
       .single();
 
@@ -311,7 +334,7 @@ export default function OwnerMembers() {
       fullName: member.full_name,
       phoneNumber: member.phone,
       membershipPlan: member.membership_plan,
-      status: normalizeStatus(member.status) ?? "",
+      joiningDate: member.joining_date ?? "",
       expiryDate: member.expiry_date ?? "",
     });
     setFormErrors({});
@@ -384,9 +407,10 @@ export default function OwnerMembers() {
     const payload = {
       full_name: form.fullName.trim(),
       phone: form.phoneNumber.trim(),
-      membership_plan: form.membershipPlan.trim(),
-      status: form.status,
+      membership_plan: form.membershipPlan,
+      joining_date: form.joiningDate,
       expiry_date: form.expiryDate,
+      status: computeStatusFromExpiry(form.expiryDate),
     };
 
     let error;
@@ -497,7 +521,7 @@ export default function OwnerMembers() {
                       </TableCell>
                       <TableCell className="hidden text-muted-foreground md:table-cell">{member.phone}</TableCell>
                       <TableCell className="hidden sm:table-cell">{member.membership_plan}</TableCell>
-                      <TableCell><MemberStatusBadge status={member.status} /></TableCell>
+                      <TableCell><MemberStatusBadge status={computeStatusFromExpiry(member.expiry_date)} /></TableCell>
                       <TableCell className="hidden text-muted-foreground lg:table-cell">{formatDisplayDate(member.expiry_date)}</TableCell>
                       <TableCell className="pr-4 text-right">
                         <MemberActionsMenu
@@ -568,10 +592,14 @@ export default function OwnerMembers() {
               <div className="flex flex-col gap-1">
                 <p className="text-sm text-muted-foreground">Status</p>
                 <div>
-                  <MemberStatusBadge status={detailsMember.status} />
+                  <MemberStatusBadge status={computeStatusFromExpiry(detailsMember.expiry_date)} />
                 </div>
               </div>
-              <div className="flex flex-col gap-1 sm:col-span-2">
+              <div className="flex flex-col gap-1">
+                <p className="text-sm text-muted-foreground">Joining Date</p>
+                <p className="font-medium">{detailsMember.joining_date ? formatDisplayDate(detailsMember.joining_date) : "-"}</p>
+              </div>
+              <div className="flex flex-col gap-1">
                 <p className="text-sm text-muted-foreground">Expiry Date</p>
                 <p className="font-medium">{detailsMember.expiry_date ? formatDisplayDate(detailsMember.expiry_date) : "-"}</p>
               </div>
@@ -623,37 +651,31 @@ export default function OwnerMembers() {
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="flex flex-col gap-2">
                 <Label htmlFor="membershipPlan">Membership Plan</Label>
-                <Input
-                  id="membershipPlan"
-                  value={form.membershipPlan}
-                  onChange={(event) => updateFormField("membershipPlan", event.target.value)}
-                  aria-invalid={Boolean(formErrors.membershipPlan)}
-                  placeholder="Enter membership plan"
-                  list="membership-plan-options"
-                />
-                <datalist id="membership-plan-options">
-                  {PLAN_OPTIONS.map((plan) => (
-                    <option key={plan} value={plan} />
-                  ))}
-                </datalist>
-                {formErrors.membershipPlan && <p className="text-sm text-destructive">{formErrors.membershipPlan}</p>}
-              </div>
-
-              <div className="flex flex-col gap-2">
-                <Label htmlFor="status">Status</Label>
-                <Select value={form.status} onValueChange={(value) => updateFormField("status", value as MemberStatus)}>
-                  <SelectTrigger id="status" className="w-full" aria-invalid={Boolean(formErrors.status)}>
-                    <SelectValue placeholder="Select status" />
+                <Select value={form.membershipPlan} onValueChange={(value) => updateFormField("membershipPlan", value)}>
+                  <SelectTrigger id="membershipPlan" className="w-full" aria-invalid={Boolean(formErrors.membershipPlan)}>
+                    <SelectValue placeholder="Select membership plan" />
                   </SelectTrigger>
                   <SelectContent>
-                    {STATUS_OPTIONS.map((status) => (
-                      <SelectItem key={status} value={status}>
-                        {`${status[0].toUpperCase()}${status.slice(1)}`}
+                    {plans.map((plan) => (
+                      <SelectItem key={plan.id} value={plan.plan_name}>
+                        {plan.plan_name}
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
-                {formErrors.status && <p className="text-sm text-destructive">{formErrors.status}</p>}
+                {formErrors.membershipPlan && <p className="text-sm text-destructive">{formErrors.membershipPlan}</p>}
+              </div>
+
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="joiningDate">Joining Date</Label>
+                <Input
+                  id="joiningDate"
+                  type="date"
+                  value={form.joiningDate}
+                  onChange={(event) => updateFormField("joiningDate", event.target.value)}
+                  aria-invalid={Boolean(formErrors.joiningDate)}
+                />
+                {formErrors.joiningDate && <p className="text-sm text-destructive">{formErrors.joiningDate}</p>}
               </div>
             </div>
 
