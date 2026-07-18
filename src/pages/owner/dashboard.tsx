@@ -16,6 +16,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { Separator } from "@/components/ui/separator";
+import { parseISO } from "date-fns";
 import { useAuth } from "@/lib/auth-context";
 import { supabase } from "@/lib/supabase";
 
@@ -29,7 +30,22 @@ interface ExpenseRow {
 }
 
 interface MemberStatusRow {
-  status: string | null;
+  expiry_date: string | null;
+}
+
+function startOfToday(): Date {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  return today;
+}
+
+function isActiveByExpiry(expiryDate: string | null | undefined): boolean {
+  if (!expiryDate) return true;
+  try {
+    return parseISO(expiryDate) >= startOfToday();
+  } catch {
+    return true;
+  }
 }
 
 interface DashboardSummary {
@@ -62,7 +78,7 @@ export default function OwnerDashboard() {
     setLoadError(null);
 
     const [membersResult, staffResult, paymentsResult, expensesResult] = await Promise.all([
-      supabase.from("members").select("status"),
+      supabase.from("members").select("expiry_date"),
       supabase.from("staff").select("id", { count: "exact", head: true }),
       supabase.from("payments").select("amount, payment_status"),
       supabase.from("expenses").select("amount"),
@@ -89,7 +105,7 @@ export default function OwnerDashboard() {
 
     setSummary({
       totalMembers: members.length,
-      activeMembers: members.filter((member) => member.status?.trim().toLowerCase() === "active").length,
+      activeMembers: members.filter((member) => isActiveByExpiry(member.expiry_date)).length,
       totalStaff: staffResult.count ?? 0,
       totalRevenue,
       totalExpenses,
