@@ -1,13 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  MoreHorizontal,
-  Plus,
-  Search,
-  Eye,
-  Pencil,
-  Trash2,
-  Loader2,
-} from "lucide-react";
+import { MoveHorizontal as MoreHorizontal, Plus, Search, Eye, Pencil, Trash2, Loader as Loader2 } from "lucide-react";
 import { format, parseISO } from "date-fns";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/shared/page-header";
