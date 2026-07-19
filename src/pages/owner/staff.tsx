@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Eye, Loader2, MoreHorizontal, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { Eye, Loader as Loader2, MoveHorizontal as MoreHorizontal, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { format, parseISO } from "date-fns";
 import { PageHeader } from "@/components/shared/page-header";
 import {
@@ -76,6 +76,8 @@ interface StaffForm {
   fullName: string;
   phoneNumber: string;
   email: string;
+  password: string;
+  confirmPassword: string;
   gender: StaffGender | "";
   dateOfBirth: string;
   joiningDate: string;
@@ -92,6 +94,8 @@ const EMPTY_FORM: StaffForm = {
   fullName: "",
   phoneNumber: "",
   email: "",
+  password: "",
+  confirmPassword: "",
   gender: "",
   dateOfBirth: "",
   joiningDate: "",
@@ -114,7 +118,7 @@ function formatDisplayDate(date: string): string {
   }
 }
 
-function validateForm(form: StaffForm): FormErrors {
+function validateForm(form: StaffForm, isEditing: boolean): FormErrors {
   const errors: FormErrors = {};
   const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -146,6 +150,17 @@ function validateForm(form: StaffForm): FormErrors {
 
   if (!form.status) {
     errors.status = "Status is required.";
+  }
+
+  if (!isEditing) {
+    if (!form.password) {
+      errors.password = "Password is required.";
+    } else if (form.password.length < 8) {
+      errors.password = "Password must be at least 8 characters.";
+    }
+    if (form.password !== form.confirmPassword) {
+      errors.confirmPassword = "Passwords do not match.";
+    }
   }
 
   return errors;
@@ -293,6 +308,8 @@ export default function OwnerStaff() {
       fullName: staffMember.full_name,
       phoneNumber: staffMember.phone,
       email: staffMember.email,
+      password: "",
+      confirmPassword: "",
       gender: staffMember.gender,
       dateOfBirth: staffMember.date_of_birth ?? "",
       joiningDate: staffMember.joining_date,
@@ -361,7 +378,7 @@ export default function OwnerStaff() {
   const handleSaveStaff = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
-    const errors = validateForm(form);
+    const errors = validateForm(form, Boolean(editingStaffId));
     setFormErrors(errors);
     if (Object.keys(errors).length > 0) return;
 
@@ -382,11 +399,27 @@ export default function OwnerStaff() {
       status: form.status,
     };
 
-    let error;
+    let error: { message: string } | null = null;
     if (editingStaffId) {
       ({ error } = await supabase.from("staff").update(payload).eq("id", editingStaffId));
     } else {
-      ({ error } = await supabase.from("staff").insert(payload));
+      const { error: fnError } = await supabase.functions.invoke("create-seed-user", {
+        body: {
+          email: payload.email,
+          password: form.password,
+          fullName: payload.full_name,
+          role: payload.role,
+          phone: payload.phone,
+          gender: payload.gender,
+          dateOfBirth: payload.date_of_birth,
+          joiningDate: payload.joining_date,
+          salary: payload.salary,
+          address: payload.address,
+          emergencyContact: payload.emergency_contact,
+          status: payload.status,
+        },
+      });
+      error = fnError;
     }
 
     setSaving(false);
@@ -660,6 +693,35 @@ export default function OwnerStaff() {
                 {formErrors.gender && <p className="text-sm text-destructive">{formErrors.gender}</p>}
               </div>
             </div>
+
+            {!editingStaffId && (
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="flex flex-col gap-2">
+                  <Label htmlFor="password">Password</Label>
+                  <Input
+                    id="password"
+                    type="password"
+                    value={form.password}
+                    onChange={(event) => updateFormField("password", event.target.value)}
+                    aria-invalid={Boolean(formErrors.password)}
+                    placeholder="Enter password"
+                  />
+                  {formErrors.password && <p className="text-sm text-destructive">{formErrors.password}</p>}
+                </div>
+                <div className="flex flex-col gap-2">
+                  <Label htmlFor="confirmPassword">Confirm Password</Label>
+                  <Input
+                    id="confirmPassword"
+                    type="password"
+                    value={form.confirmPassword}
+                    onChange={(event) => updateFormField("confirmPassword", event.target.value)}
+                    aria-invalid={Boolean(formErrors.confirmPassword)}
+                    placeholder="Re-enter password"
+                  />
+                  {formErrors.confirmPassword && <p className="text-sm text-destructive">{formErrors.confirmPassword}</p>}
+                </div>
+              </div>
+            )}
 
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="flex flex-col gap-2">

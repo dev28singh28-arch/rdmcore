@@ -17,6 +17,15 @@ function stringifyError(err: unknown): string {
   }
 }
 
+function generatePassword(): string {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%";
+  let out = "";
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  for (let i = 0; i < 16; i++) out += chars[bytes[i] % chars.length];
+  return out;
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { status: 200, headers: corsHeaders });
@@ -35,25 +44,64 @@ Deno.serve(async (req: Request) => {
     });
 
     const body = await req.json();
-    const { email, password, fullName, role, phone } = body as {
+    const {
+      email,
+      password,
+      fullName,
+      role,
+      phone,
+      gender,
+      dateOfBirth,
+      joiningDate,
+      salary,
+      address,
+      emergencyContact,
+      status,
+    } = body as {
       email: string;
-      password: string;
+      password?: string;
       fullName: string;
       role: string;
       phone?: string;
+      gender?: string;
+      dateOfBirth?: string | null;
+      joiningDate?: string | null;
+      salary?: number | null;
+      address?: string | null;
+      emergencyContact?: string | null;
+      status?: string;
     };
 
-    if (!email || !password || !fullName || !role) {
+    if (!email || !fullName || !role) {
       return new Response(
-        JSON.stringify({ error: "email, password, fullName, and role are required" }),
+        JSON.stringify({ error: "email, fullName, and role are required" }),
         { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 
+    if (!password) {
+      return new Response(
+        JSON.stringify({ error: "Password is required." }),
+        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    if (password.length < 8) {
+      return new Response(
+        JSON.stringify({ error: "Password must be at least 8 characters." }),
+        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    const finalPassword = password;
+
+    // Map UI role ("Trainer"/"Receptionist") to users.role value ("trainer"/"receptionist")
+    const userRole = role.trim().toLowerCase();
+
     // Create the auth user with email confirmed
     const { data: authData, error: authError } = await supabase.auth.admin.createUser({
       email,
-      password,
+      password: finalPassword,
       email_confirm: true,
       user_metadata: { full_name: fullName },
     });
@@ -63,28 +111,67 @@ Deno.serve(async (req: Request) => {
 
     const userId = authData.user.id;
 
-    // Insert the profile row
-    const { error: profileError } = await supabase
-      .from("users")
-      .insert({
-        id: userId,
-        full_name: fullName,
-        email,
-        phone: phone ?? null,
-        role,
-        status: "active",
-      });
+    let profileInserted = false;
+    let staffRowId: string | null = null;
 
-    if (profileError) {
-      // Best-effort cleanup
+    try {
+      // Insert the profile row
+      const { error: profileError } = await supabase
+        .from("users")
+        .insert({
+          id: userId,
+          full_name: fullName,
+          email,
+          phone: phone ?? null,
+          role: userRole,
+          status: status ? status.toLowerCase() : "active",
+        });
+
+      if (profileError) {
+        throw new Error(`Profile error: ${stringifyError(profileError)}`);
+      }
+      profileInserted = true;
+
+      // Insert the staff row with all staff fields
+      const { data: staffData, error: staffError } = await supabase
+        .from("staff")
+        .insert({
+          id: userId,
+          full_name: fullName,
+          phone: phone ?? null,
+          email,
+          gender: gender ?? null,
+          date_of_birth: dateOfBirth || null,
+          joining_date: joiningDate || null,
+          role,
+          salary: salary ?? null,
+          address: address || null,
+          emergency_contact: emergencyContact || null,
+          status: status ?? "Active",
+        })
+        .select("id")
+        .single();
+
+      if (staffError) {
+        throw new Error(`Staff error: ${stringifyError(staffError)}`);
+      }
+      staffRowId = staffData?.id ?? null;
+
+      return new Response(
+        JSON.stringify({ id: userId, staffId: staffRowId, email, role, fullName }),
+        { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    } catch (err) {
+      // Rollback in reverse order of insertion
+      if (staffRowId) {
+        await supabase.from("staff").delete().eq("id", staffRowId);
+      }
+      if (profileInserted) {
+        await supabase.from("users").delete().eq("id", userId);
+      }
       await supabase.auth.admin.deleteUser(userId);
-      throw new Error(`Profile error: ${stringifyError(profileError)}`);
+      throw err;
     }
-
-    return new Response(
-      JSON.stringify({ id: userId, email, role, fullName }),
-      { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-    );
   } catch (err) {
     const message = stringifyError(err);
     return new Response(
