@@ -50,6 +50,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { supabase } from "@/lib/supabase";
+import { useAuth } from "@/lib/auth-context";
 import { cn } from "@/lib/utils";
 
 type MemberStatus = "active" | "expired";
@@ -177,11 +178,13 @@ function MemberActionsMenu({
   onView,
   onEdit,
   onDelete,
+  canDelete,
 }: {
   member: MemberRow;
   onView: (member: MemberRow) => void;
   onEdit: (member: MemberRow) => void;
   onDelete: (member: MemberRow) => void;
+  canDelete: boolean;
 }) {
   return (
     <DropdownMenu>
@@ -200,17 +203,23 @@ function MemberActionsMenu({
           <Pencil className="size-4" />
           Edit
         </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem variant="destructive" onSelect={() => onDelete(member)}>
-          <Trash2 className="size-4" />
-          Delete
-        </DropdownMenuItem>
+        {canDelete && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem variant="destructive" onSelect={() => onDelete(member)}>
+              <Trash2 className="size-4" />
+              Delete
+            </DropdownMenuItem>
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );
 }
 
 export default function OwnerMembers() {
+  const { role } = useAuth();
+  const canDelete = role === "owner";
   const [members, setMembers] = useState<MemberRow[]>([]);
   const [plans, setPlans] = useState<PlanOption[]>([]);
   const [loading, setLoading] = useState(true);
@@ -367,6 +376,7 @@ export default function OwnerMembers() {
 
   const handleConfirmDelete = async () => {
     if (!memberToDelete) return;
+    if (!canDelete) return;
 
     setDeletingMember(true);
     setDeleteError(null);
@@ -529,6 +539,7 @@ export default function OwnerMembers() {
                           onView={handleViewMember}
                           onEdit={handleEditMember}
                           onDelete={handleDeleteMember}
+                          canDelete={canDelete}
                         />
                       </TableCell>
                     </TableRow>

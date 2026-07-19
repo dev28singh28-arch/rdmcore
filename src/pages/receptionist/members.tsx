@@ -1,4 +1,5 @@
-import { PlaceholderPage } from "@/components/shared/placeholder-page";
+import OwnerMembers from "@/pages/owner/members";
+
 export default function ReceptionistMembers() {
-  return <PlaceholderPage title="Members" description="Search, view and manage member check-ins and records." />;
+  return <OwnerMembers />;
 }

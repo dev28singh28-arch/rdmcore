@@ -33,51 +33,6 @@ interface AttendanceDisplayRow extends AttendanceRow {
 
 const MEMBER_SELECT = "id, full_name, membership_plan, expiry_date";
 const ATTENDANCE_SELECT = "id, member_id, checked_in_at";
-const LOCAL_ATTENDANCE_KEY = "owner-attendance-history";
-
-type StoredAttendanceRecord = {
-  id: string;
-  member_id: string;
-  checked_in_at: string;
-  full_name?: string;
-  membership_plan?: MembershipPlan;
-};
-
-function getStoredAttendanceRecords(): StoredAttendanceRecord[] {
-  if (typeof window === "undefined") return [];
-
-  try {
-    const storedValue = window.localStorage.getItem(LOCAL_ATTENDANCE_KEY);
-    if (!storedValue) return [];
-    const parsed = JSON.parse(storedValue) as StoredAttendanceRecord[];
-    return Array.isArray(parsed) ? parsed : [];
-  } catch (error) {
-    console.error("[OwnerAttendance] Failed to read fallback attendance data", error);
-    return [];
-  }
-}
-
-function saveStoredAttendanceRecords(records: StoredAttendanceRecord[]) {
-  if (typeof window === "undefined") return;
-
-  try {
-    window.localStorage.setItem(LOCAL_ATTENDANCE_KEY, JSON.stringify(records));
-  } catch (error) {
-    console.error("[OwnerAttendance] Failed to persist fallback attendance data", error);
-  }
-}
-
-function getAttendanceHistoryForToday(records: StoredAttendanceRecord[]) {
-  const todayStart = new Date();
-  todayStart.setHours(0, 0, 0, 0);
-  const todayEnd = new Date();
-  todayEnd.setHours(23, 59, 59, 999);
-
-  return records.filter((record) => {
-    const checkedAt = new Date(record.checked_in_at);
-    return checkedAt >= todayStart && checkedAt <= todayEnd;
-  });
-}
 
 function formatMembershipPlan(plan: string): string {
   return plan.charAt(0).toUpperCase() + plan.slice(1).toLowerCase();
@@ -142,20 +97,8 @@ export default function OwnerAttendance() {
 
     if (attendanceError) {
       console.error("[OwnerAttendance] Failed to load attendance history", attendanceError);
-      const fallbackRecords = getAttendanceHistoryForToday(getStoredAttendanceRecords());
-      const memberMap = new Map(memberList.map((member) => [member.id, member]));
-      const mappedAttendance = fallbackRecords.map((record) => {
-        const member = memberMap.get(record.member_id);
-        return {
-          id: record.id,
-          member_id: record.member_id,
-          checked_in_at: record.checked_in_at,
-          full_name: member?.full_name ?? record.full_name ?? "Unknown member",
-          membership_plan: member?.membership_plan ?? record.membership_plan ?? "basic",
-        } satisfies AttendanceDisplayRow;
-      });
-      setAttendanceHistory(mappedAttendance);
-      setLoadError(null);
+      setAttendanceHistory([]);
+      setLoadError("Unable to load attendance history right now.");
       setLoading(false);
       return;
     }
@@ -211,23 +154,7 @@ export default function OwnerAttendance() {
 
     if (duplicateError) {
       console.error("[OwnerAttendance] Failed to check for duplicate attendance", duplicateError);
-      const todayRecords = getAttendanceHistoryForToday(getStoredAttendanceRecords());
-      const alreadyCheckedIn = todayRecords.some((record) => record.member_id === member.id);
-      if (alreadyCheckedIn) {
-        setFeedback(`${member.full_name} is already checked in today.`);
-      } else {
-        const nextRecord: StoredAttendanceRecord = {
-          id: `${member.id}-${Date.now()}`,
-          member_id: member.id,
-          checked_in_at: new Date().toISOString(),
-          full_name: member.full_name,
-          membership_plan: member.membership_plan,
-        };
-        const existing = getStoredAttendanceRecords();
-        saveStoredAttendanceRecords([nextRecord, ...existing]);
-        setFeedback(`${member.full_name} checked in successfully.`);
-        await loadAttendanceData();
-      }
+      setFeedback("Unable to check in right now. Please try again.");
       setCheckingInMemberId(null);
       return;
     }
@@ -245,17 +172,7 @@ export default function OwnerAttendance() {
 
     if (error) {
       console.error("[OwnerAttendance] Failed to insert attendance record", error);
-      const nextRecord: StoredAttendanceRecord = {
-        id: `${member.id}-${Date.now()}`,
-        member_id: member.id,
-        checked_in_at: new Date().toISOString(),
-        full_name: member.full_name,
-        membership_plan: member.membership_plan,
-      };
-      const existing = getStoredAttendanceRecords();
-      saveStoredAttendanceRecords([nextRecord, ...existing]);
-      setFeedback(`${member.full_name} checked in successfully.`);
-      await loadAttendanceData();
+      setFeedback("Unable to check in right now. Please try again.");
       setCheckingInMemberId(null);
       return;
     }
