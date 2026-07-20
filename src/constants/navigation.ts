@@ -1,21 +1,4 @@
-import {
-  LayoutDashboard,
-  Users,
-  UserCog,
-  CreditCard,
-  CalendarCheck,
-  BarChart3,
-  Settings,
-  User,
-  QrCode,
-  Dumbbell,
-  Salad,
-  ClipboardList,
-  Receipt,
-  BadgeCheck,
-  UserCheck,
-  FileText,
-} from "lucide-react";
+import { LayoutDashboard, Users, UserCog, CreditCard, CalendarCheck, ChartBar as BarChart3, Settings, User, QrCode, Dumbbell, Salad, ClipboardList, Receipt, BadgeCheck, UserCheck, FileText } from "lucide-react";
 import type { NavGroup } from "@/types";
 
 export const OWNER_NAV: NavGroup[] = [
@@ -38,6 +21,7 @@ export const OWNER_NAV: NavGroup[] = [
     items: [
       { label: "Attendance", href: "/owner/attendance", icon: CalendarCheck },
       { label: "Payments", href: "/owner/payments", icon: CreditCard },
+      { label: "Expenses", href: "/owner/expenses", icon: Receipt },
       { label: "Reports", href: "/owner/reports", icon: BarChart3 },
     ],
   },
