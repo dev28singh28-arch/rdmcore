@@ -91,12 +91,18 @@ Deno.serve(async (req: Request) => {
     // Map UI role to users.role value
     const userRole = role.trim().toLowerCase();
 
+    // Members must change their temporary password on first login
+    const userMetadata: Record<string, unknown> = { full_name: fullName };
+    if (userRole === "member") {
+      userMetadata.must_change_password = true;
+    }
+
     // Create the auth user with email confirmed
     const { data: authData, error: authError } = await supabase.auth.admin.createUser({
       email,
       password: finalPassword,
       email_confirm: true,
-      user_metadata: { full_name: fullName },
+      user_metadata: userMetadata,
     });
 
     if (authError) throw new Error(`Auth error: ${stringifyError(authError)}`);

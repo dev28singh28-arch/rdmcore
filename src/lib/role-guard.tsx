@@ -10,6 +10,7 @@ import {
 import type { UserRole } from "@/types";
 import type { NavGroup } from "@/types";
 import { PageLoading } from "@/components/shared/page-loading";
+import { ForcePasswordChange } from "@/components/shared/force-password-change";
 
 interface RoleGuardProps {
   allowedRole: UserRole;
@@ -30,7 +31,7 @@ const DASHBOARD_PATHS: Record<UserRole, string> = {
 };
 
 export function RoleGuard({ allowedRole }: RoleGuardProps) {
-  const { isAuthenticated, role, loading } = useAuth();
+  const { isAuthenticated, role, loading, mustChangePassword } = useAuth();
   const location = useLocation();
 
   if (loading) {
@@ -43,6 +44,10 @@ export function RoleGuard({ allowedRole }: RoleGuardProps) {
 
   if (role !== allowedRole) {
     return <Navigate to={DASHBOARD_PATHS[role ?? "member"]} replace />;
+  }
+
+  if (allowedRole === "member" && mustChangePassword) {
+    return <ForcePasswordChange />;
   }
 
   return (

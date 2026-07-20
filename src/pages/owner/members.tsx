@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { MoreHorizontal, Plus, Search, Eye, Pencil, Trash2, Loader2, KeyRound } from "lucide-react";
+import { MoveHorizontal as MoreHorizontal, Plus, Search, Eye, Pencil, Trash2, Loader as Loader2, KeyRound } from "lucide-react";
 import { format, parseISO } from "date-fns";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/shared/page-header";
@@ -74,6 +74,7 @@ interface MemberDetailsRow extends MemberRow {}
 interface MemberForm {
   fullName: string;
   phoneNumber: string;
+  email: string;
   membershipPlan: string;
   joiningDate: string;
   expiryDate: string;
@@ -89,6 +90,7 @@ type FormErrors = Partial<Record<keyof MemberForm, string>>;
 const EMPTY_FORM: MemberForm = {
   fullName: "",
   phoneNumber: "",
+  email: "",
   membershipPlan: "",
   joiningDate: "",
   expiryDate: "",
@@ -143,6 +145,13 @@ function validateForm(form: MemberForm): FormErrors {
 
   if (!form.phoneNumber.trim()) {
     errors.phoneNumber = "Phone number is required.";
+  }
+
+  const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  if (!form.email.trim()) {
+    errors.email = "Email is required.";
+  } else if (!emailPattern.test(form.email.trim())) {
+    errors.email = "Enter a valid email address.";
   }
 
   if (!form.membershipPlan.trim()) {
@@ -208,7 +217,7 @@ function MemberActionsMenu({
           <Pencil className="size-4" />
           Edit
         </DropdownMenuItem>
-        {canDelete && !member.user_id && (
+        {canDelete && !member.user_id && member.email && (
           <DropdownMenuItem onSelect={() => onCreateLogin(member)}>
             <KeyRound className="size-4" />
             Create Login
@@ -359,6 +368,7 @@ export default function OwnerMembers() {
     setForm({
       fullName: member.full_name,
       phoneNumber: member.phone,
+      email: member.email ?? "",
       membershipPlan: member.membership_plan,
       joiningDate: member.joining_date ?? "",
       expiryDate: member.expiry_date ?? "",
@@ -498,6 +508,7 @@ export default function OwnerMembers() {
     const payload = {
       full_name: form.fullName.trim(),
       phone: form.phoneNumber.trim(),
+      email: form.email.trim().toLowerCase(),
       membership_plan: form.membershipPlan,
       joining_date: form.joiningDate,
       expiry_date: form.expiryDate,
@@ -739,6 +750,19 @@ export default function OwnerMembers() {
                 />
                 {formErrors.phoneNumber && <p className="text-sm text-destructive">{formErrors.phoneNumber}</p>}
               </div>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="email">Email</Label>
+              <Input
+                id="email"
+                type="email"
+                value={form.email}
+                onChange={(event) => updateFormField("email", event.target.value)}
+                aria-invalid={Boolean(formErrors.email)}
+                placeholder="Enter email address"
+              />
+              {formErrors.email && <p className="text-sm text-destructive">{formErrors.email}</p>}
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">

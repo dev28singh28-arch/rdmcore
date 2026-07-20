@@ -9,6 +9,7 @@ interface AuthContextValue {
   role: UserRole | null;
   loading: boolean;
   isAuthenticated: boolean;
+  mustChangePassword: boolean;
   signOut: () => Promise<void>;
 }
 
@@ -79,12 +80,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setSession(null);
   }, []);
 
+  const mustChangePassword =
+    profile?.role === "member" &&
+    session?.user?.user_metadata?.must_change_password === true;
+
   const value: AuthContextValue = {
     session,
     profile,
     role: profile?.role ?? null,
     loading,
     isAuthenticated: session !== null && profile !== null,
+    mustChangePassword,
     signOut,
   };
 
