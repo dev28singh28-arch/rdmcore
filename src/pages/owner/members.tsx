@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { MoreHorizontal, Plus, Search, Eye, Pencil, Trash2, Loader2 } from "lucide-react";
+import { MoreHorizontal, Plus, Search, Eye, Pencil, Trash2, Loader2, KeyRound } from "lucide-react";
 import { format, parseISO } from "date-fns";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/shared/page-header";
@@ -20,6 +20,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -60,6 +61,8 @@ interface MemberRow {
   id: string;
   full_name: string;
   phone: string;
+  email: string;
+  user_id: string | null;
   membership_plan: string;
   status: string;
   joining_date: string;
@@ -178,12 +181,14 @@ function MemberActionsMenu({
   onView,
   onEdit,
   onDelete,
+  onCreateLogin,
   canDelete,
 }: {
   member: MemberRow;
   onView: (member: MemberRow) => void;
   onEdit: (member: MemberRow) => void;
   onDelete: (member: MemberRow) => void;
+  onCreateLogin: (member: MemberRow) => void;
   canDelete: boolean;
 }) {
   return (
@@ -203,6 +208,12 @@ function MemberActionsMenu({
           <Pencil className="size-4" />
           Edit
         </DropdownMenuItem>
+        {canDelete && !member.user_id && (
+          <DropdownMenuItem onSelect={() => onCreateLogin(member)}>
+            <KeyRound className="size-4" />
+            Create Login
+          </DropdownMenuItem>
+        )}
         {canDelete && (
           <>
             <DropdownMenuSeparator />
@@ -240,6 +251,12 @@ export default function OwnerMembers() {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [deletingMember, setDeletingMember] = useState(false);
+  const [loginDialogOpen, setLoginDialogOpen] = useState(false);
+  const [loginMember, setLoginMember] = useState<MemberRow | null>(null);
+  const [loginPassword, setLoginPassword] = useState("");
+  const [loginConfirmPassword, setLoginConfirmPassword] = useState("");
+  const [loginError, setLoginError] = useState<string | null>(null);
+  const [creatingLogin, setCreatingLogin] = useState(false);
 
   const loadMembers = useCallback(async () => {
     setLoading(true);
@@ -247,7 +264,7 @@ export default function OwnerMembers() {
 
     const { data, error } = await supabase
       .from("members")
-      .select("id, full_name, phone, membership_plan, status, joining_date, expiry_date")
+      .select("id, full_name, phone, email, user_id, membership_plan, status, joining_date, expiry_date")
       .order("full_name", { ascending: true });
 
     if (error) {
@@ -322,7 +339,7 @@ export default function OwnerMembers() {
 
     const { data, error } = await supabase
       .from("members")
-      .select("id, full_name, phone, membership_plan, status, joining_date, expiry_date")
+      .select("id, full_name, phone, email, user_id, membership_plan, status, joining_date, expiry_date")
       .eq("id", member.id)
       .single();
 
@@ -395,6 +412,70 @@ export default function OwnerMembers() {
 
     toast.success("Member deleted successfully.");
     handleDeleteDialogOpenChange(false);
+    await loadMembers();
+  };
+
+  const handleCreateLogin = (member: MemberRow) => {
+    setLoginMember(member);
+    setLoginPassword("");
+    setLoginConfirmPassword("");
+    setLoginError(null);
+    setLoginDialogOpen(true);
+  };
+
+  const handleLoginDialogOpenChange = (open: boolean) => {
+    setLoginDialogOpen(open);
+    if (!open) {
+      setLoginMember(null);
+      setLoginPassword("");
+      setLoginConfirmPassword("");
+      setLoginError(null);
+    }
+  };
+
+  const handleConfirmCreateLogin = async () => {
+    if (!loginMember) return;
+    if (!loginMember.email) {
+      setLoginError("This member has no email on file and cannot be given a login.");
+      return;
+    }
+    if (!loginPassword) {
+      setLoginError("Password is required.");
+      return;
+    }
+    if (loginPassword.length < 8) {
+      setLoginError("Password must be at least 8 characters.");
+      return;
+    }
+    if (loginPassword !== loginConfirmPassword) {
+      setLoginError("Passwords do not match.");
+      return;
+    }
+
+    setCreatingLogin(true);
+    setLoginError(null);
+
+    const { error } = await supabase.functions.invoke("create-seed-user", {
+      body: {
+        email: loginMember.email,
+        password: loginPassword,
+        fullName: loginMember.full_name,
+        role: "member",
+        phone: loginMember.phone,
+        status: "active",
+        memberId: loginMember.id,
+      },
+    });
+
+    setCreatingLogin(false);
+
+    if (error) {
+      setLoginError(error.message || "Unable to create login. Please try again.");
+      return;
+    }
+
+    toast.success(`Login created for ${loginMember.full_name}.`);
+    handleLoginDialogOpenChange(false);
     await loadMembers();
   };
 
@@ -539,6 +620,7 @@ export default function OwnerMembers() {
                           onView={handleViewMember}
                           onEdit={handleEditMember}
                           onDelete={handleDeleteMember}
+                          onCreateLogin={handleCreateLogin}
                           canDelete={canDelete}
                         />
                       </TableCell>
@@ -714,6 +796,59 @@ export default function OwnerMembers() {
               </Button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={loginDialogOpen} onOpenChange={handleLoginDialogOpenChange}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Create Member Login</DialogTitle>
+            <DialogDescription>
+              {loginMember
+                ? `Create a login for ${loginMember.full_name} using their email ${loginMember.email ?? "(no email on file)"}.`
+                : "Create a login for this member."}
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="flex flex-col gap-4">
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="loginPassword">Temporary Password</Label>
+              <Input
+                id="loginPassword"
+                type="password"
+                value={loginPassword}
+                onChange={(event) => {
+                  setLoginPassword(event.target.value);
+                  setLoginError(null);
+                }}
+                placeholder="At least 8 characters"
+              />
+            </div>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="loginConfirmPassword">Confirm Password</Label>
+              <Input
+                id="loginConfirmPassword"
+                type="password"
+                value={loginConfirmPassword}
+                onChange={(event) => {
+                  setLoginConfirmPassword(event.target.value);
+                  setLoginError(null);
+                }}
+                placeholder="Re-enter password"
+              />
+            </div>
+            {loginError && <p className="text-sm text-destructive">{loginError}</p>}
+          </div>
+
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => handleLoginDialogOpenChange(false)} disabled={creatingLogin}>
+              Cancel
+            </Button>
+            <Button type="button" onClick={handleConfirmCreateLogin} disabled={creatingLogin} className="gap-2">
+              {creatingLogin && <Loader2 className="size-4 animate-spin" />}
+              Create Login
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

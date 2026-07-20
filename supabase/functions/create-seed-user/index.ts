@@ -17,15 +17,6 @@ function stringifyError(err: unknown): string {
   }
 }
 
-function generatePassword(): string {
-  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%";
-  let out = "";
-  const bytes = new Uint8Array(16);
-  crypto.getRandomValues(bytes);
-  for (let i = 0; i < 16; i++) out += chars[bytes[i] % chars.length];
-  return out;
-}
-
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { status: 200, headers: corsHeaders });
@@ -57,6 +48,7 @@ Deno.serve(async (req: Request) => {
       address,
       emergencyContact,
       status,
+      memberId,
     } = body as {
       email: string;
       password?: string;
@@ -70,6 +62,7 @@ Deno.serve(async (req: Request) => {
       address?: string | null;
       emergencyContact?: string | null;
       status?: string;
+      memberId?: string;
     };
 
     if (!email || !fullName || !role) {
@@ -95,7 +88,7 @@ Deno.serve(async (req: Request) => {
 
     const finalPassword = password;
 
-    // Map UI role ("Trainer"/"Receptionist") to users.role value ("trainer"/"receptionist")
+    // Map UI role to users.role value
     const userRole = role.trim().toLowerCase();
 
     // Create the auth user with email confirmed
@@ -111,6 +104,57 @@ Deno.serve(async (req: Request) => {
 
     const userId = authData.user.id;
 
+    // Member branch: create auth account + profile, link existing members row
+    if (userRole === "member") {
+      if (!memberId) {
+        await supabase.auth.admin.deleteUser(userId);
+        return new Response(
+          JSON.stringify({ error: "memberId is required for member accounts" }),
+          { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
+      let profileInserted = false;
+      try {
+        const { error: profileError } = await supabase
+          .from("users")
+          .insert({
+            id: userId,
+            full_name: fullName,
+            email,
+            phone: phone ?? null,
+            role: userRole,
+            status: status ? status.toLowerCase() : "active",
+          });
+
+        if (profileError) {
+          throw new Error(`Profile error: ${stringifyError(profileError)}`);
+        }
+        profileInserted = true;
+
+        const { error: memberLinkError } = await supabase
+          .from("members")
+          .update({ user_id: userId })
+          .eq("id", memberId);
+
+        if (memberLinkError) {
+          throw new Error(`Member link error: ${stringifyError(memberLinkError)}`);
+        }
+
+        return new Response(
+          JSON.stringify({ id: userId, memberId, email, role: userRole, fullName }),
+          { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      } catch (err) {
+        if (profileInserted) {
+          await supabase.from("users").delete().eq("id", userId);
+        }
+        await supabase.auth.admin.deleteUser(userId);
+        throw err;
+      }
+    }
+
+    // Staff branch (existing logic)
     let profileInserted = false;
     let staffRowId: string | null = null;
 
