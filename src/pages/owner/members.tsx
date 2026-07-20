@@ -67,6 +67,7 @@ interface MemberRow {
   status: string;
   joining_date: string;
   expiry_date: string;
+  trainer_id: string | null;
 }
 
 interface MemberDetailsRow extends MemberRow {}
@@ -78,11 +79,17 @@ interface MemberForm {
   membershipPlan: string;
   joiningDate: string;
   expiryDate: string;
+  trainerId: string;
 }
 
 interface PlanOption {
   id: string;
   plan_name: string;
+}
+
+interface TrainerOption {
+  id: string;
+  full_name: string;
 }
 
 type FormErrors = Partial<Record<keyof MemberForm, string>>;
@@ -94,6 +101,7 @@ const EMPTY_FORM: MemberForm = {
   membershipPlan: "",
   joiningDate: "",
   expiryDate: "",
+  trainerId: "",
 };
 
 const FILTERS: { label: string; value: FilterValue }[] = [
@@ -242,6 +250,7 @@ export default function OwnerMembers() {
   const canDelete = role === "owner";
   const [members, setMembers] = useState<MemberRow[]>([]);
   const [plans, setPlans] = useState<PlanOption[]>([]);
+  const [trainers, setTrainers] = useState<TrainerOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
@@ -273,7 +282,7 @@ export default function OwnerMembers() {
 
     const { data, error } = await supabase
       .from("members")
-      .select("id, full_name, phone, email, user_id, membership_plan, status, joining_date, expiry_date")
+      .select("id, full_name, phone, email, user_id, membership_plan, status, joining_date, expiry_date, trainer_id")
       .order("full_name", { ascending: true });
 
     if (error) {
@@ -301,10 +310,26 @@ export default function OwnerMembers() {
     setPlans((data as PlanOption[]) ?? []);
   }, []);
 
+  const loadTrainers = useCallback(async () => {
+    const { data, error } = await supabase
+      .from("staff")
+      .select("id, full_name")
+      .eq("role", "Trainer")
+      .order("full_name", { ascending: true });
+
+    if (error) {
+      setTrainers([]);
+      return;
+    }
+
+    setTrainers((data as TrainerOption[]) ?? []);
+  }, []);
+
   useEffect(() => {
     void loadMembers();
     void loadPlans();
-  }, [loadMembers, loadPlans]);
+    void loadTrainers();
+  }, [loadMembers, loadPlans, loadTrainers]);
 
   const filteredMembers = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
@@ -348,7 +373,11 @@ export default function OwnerMembers() {
 
     const { data, error } = await supabase
       .from("members")
+<<<<<<< HEAD
       .select("id, full_name, phone, email, user_id, membership_plan, status, joining_date, expiry_date")
+=======
+      .select("id, full_name, phone, email, user_id, membership_plan, status, joining_date, expiry_date, trainer_id")
+>>>>>>> bffdaa6 (feat: add trainer-member assignment foundation)
       .eq("id", member.id)
       .single();
 
@@ -372,6 +401,7 @@ export default function OwnerMembers() {
       membershipPlan: member.membership_plan,
       joiningDate: member.joining_date ?? "",
       expiryDate: member.expiry_date ?? "",
+      trainerId: member.trainer_id ?? "",
     });
     setFormErrors({});
     setSubmitError(null);
@@ -513,6 +543,7 @@ export default function OwnerMembers() {
       joining_date: form.joiningDate,
       expiry_date: form.expiryDate,
       status: computeStatusFromExpiry(form.expiryDate),
+      trainer_id: form.trainerId || null,
     };
 
     let error;
@@ -806,6 +837,26 @@ export default function OwnerMembers() {
                 aria-invalid={Boolean(formErrors.expiryDate)}
               />
               {formErrors.expiryDate && <p className="text-sm text-destructive">{formErrors.expiryDate}</p>}
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="trainerId">Trainer</Label>
+              <Select
+                value={form.trainerId}
+                onValueChange={(value) => updateFormField("trainerId", value === "__none__" ? "" : value)}
+              >
+                <SelectTrigger id="trainerId">
+                  <SelectValue placeholder="No trainer assigned" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none__">No trainer assigned</SelectItem>
+                  {trainers.map((trainer) => (
+                    <SelectItem key={trainer.id} value={trainer.id}>
+                      {trainer.full_name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
 
             {submitError && <p className="text-sm text-destructive">{submitError}</p>}
