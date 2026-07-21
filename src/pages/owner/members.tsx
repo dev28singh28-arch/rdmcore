@@ -373,7 +373,6 @@ export default function OwnerMembers() {
 
     const { data, error } = await supabase
       .from("members")
-      .select("id, full_name, phone, email, user_id, membership_plan, status, joining_date, expiry_date")
       .select("id, full_name, phone, email, user_id, membership_plan, status, joining_date, expiry_date, trainer_id")
       .eq("id", member.id)
       .single();
