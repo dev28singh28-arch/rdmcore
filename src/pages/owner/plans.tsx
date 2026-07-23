@@ -1,5 +1,5 @@
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
-import { Eye, Loader2, MoreHorizontal, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { Eye, Loader as Loader2, MoveHorizontal as MoreHorizontal, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { PageHeader } from "@/components/shared/page-header";
 import {
   AlertDialog,
@@ -360,6 +360,20 @@ export default function OwnerPlans() {
       console.error("[OwnerPlans] Failed to save plan", result.error);
       setSubmitError("Unable to save the plan right now.");
       return;
+    }
+
+    const existingPlan = editingPlanId ? plans.find((p) => p.id === editingPlanId) : null;
+    if (existingPlan && existingPlan.plan_name !== payload.plan_name) {
+      const { error: membersError } = await supabase
+        .from("members")
+        .update({ membership_plan: payload.plan_name })
+        .eq("membership_plan", existingPlan.plan_name);
+
+      if (membersError) {
+        console.error("[OwnerPlans] Failed to update members with new plan name", membersError);
+        setSubmitError("Unable to update existing members with the new plan name. Please try again.");
+        return;
+      }
     }
 
     handleCloseDialog();

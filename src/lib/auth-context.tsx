@@ -11,6 +11,7 @@ interface AuthContextValue {
   isAuthenticated: boolean;
   mustChangePassword: boolean;
   signOut: () => Promise<void>;
+  refreshProfile: () => Promise<void>;
 }
 
 const AuthContext = React.createContext<AuthContextValue | undefined>(undefined);
@@ -80,6 +81,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setSession(null);
   }, []);
 
+  const refreshProfile = React.useCallback(async () => {
+    if (session?.user?.id) {
+      const p = await fetchProfile(session.user.id);
+      setProfile(p);
+    }
+  }, [session?.user?.id, fetchProfile]);
+
   const mustChangePassword =
     profile?.role === "member" &&
     session?.user?.user_metadata?.must_change_password === true;
@@ -92,6 +100,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     isAuthenticated: session !== null && profile !== null,
     mustChangePassword,
     signOut,
+    refreshProfile,
   };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

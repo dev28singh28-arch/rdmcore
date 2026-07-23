@@ -446,6 +446,17 @@ export default function OwnerMembers() {
       return;
     }
 
+    if (memberToDelete.user_id) {
+      const { error: fnError } = await supabase.functions.invoke("create-seed-user", {
+        body: { action: "delete-user", userId: memberToDelete.user_id },
+      });
+
+      if (fnError) {
+        setDeleteError("Member record deleted, but failed to remove the login account. Please contact an administrator.");
+        return;
+      }
+    }
+
     toast.success("Member deleted successfully.");
     handleDeleteDialogOpenChange(false);
     await loadMembers();

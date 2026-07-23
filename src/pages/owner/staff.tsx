@@ -244,6 +244,7 @@ export default function OwnerStaff() {
     const { data, error } = await supabase
       .from("staff")
       .select("id, full_name, phone, email, gender, date_of_birth, joining_date, role, salary, address, emergency_contact, status, created_at")
+      .in("role", ROLE_OPTIONS)
       .order("full_name", { ascending: true });
 
     if (error) {
@@ -362,6 +363,15 @@ export default function OwnerStaff() {
 
     if (error) {
       setDeleteError("Unable to delete staff. Please try again.");
+      return;
+    }
+
+    const { error: fnError } = await supabase.functions.invoke("create-seed-user", {
+      body: { action: "delete-user", userId: staffToDelete.id },
+    });
+
+    if (fnError) {
+      setDeleteError("Staff record deleted, but failed to remove the login account. Please contact an administrator.");
       return;
     }
 

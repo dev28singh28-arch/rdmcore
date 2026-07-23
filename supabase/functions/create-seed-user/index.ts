@@ -35,6 +35,120 @@ Deno.serve(async (req: Request) => {
     });
 
     const body = await req.json();
+
+    // --- update-email action: update auth.users.email via service-role admin API ---
+    if (body.action === "update-email") {
+      const { userId, newEmail } = body as { userId?: string; newEmail?: string };
+
+      if (!userId || !newEmail) {
+        return new Response(
+          JSON.stringify({ error: "userId and newEmail are required" }),
+          { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
+      const authHeader = req.headers.get("Authorization");
+      if (!authHeader) {
+        return new Response(
+          JSON.stringify({ error: "Missing authorization header" }),
+          { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
+      const token = authHeader.replace("Bearer ", "");
+      let callerId: string | null = null;
+      try {
+        const payloadB64 = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+        const payloadJson = JSON.parse(atob(payloadB64));
+        callerId = payloadJson.sub ?? null;
+      } catch {
+        callerId = null;
+      }
+
+      if (!callerId) {
+        return new Response(
+          JSON.stringify({ error: "Invalid or missing caller identity" }),
+          { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
+      if (callerId !== userId) {
+        return new Response(
+          JSON.stringify({ error: "You can only update your own email" }),
+          { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
+      const { error: updateAuthError } = await supabase.auth.admin.updateUserById(userId, {
+        email: newEmail,
+      });
+
+      if (updateAuthError) {
+        return new Response(
+          JSON.stringify({ error: `Failed to update email: ${stringifyError(updateAuthError)}` }),
+          { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
+      return new Response(
+        JSON.stringify({ success: true, userId, email: newEmail }),
+        { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+    // --- end update-email action ---
+
+    // --- delete-user action: remove auth.users account via service-role admin API ---
+    if (body.action === "delete-user") {
+      const { userId } = body as { userId?: string };
+
+      if (!userId) {
+        return new Response(
+          JSON.stringify({ error: "userId is required" }),
+          { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
+      const authHeader = req.headers.get("Authorization");
+      if (!authHeader) {
+        return new Response(
+          JSON.stringify({ error: "Missing authorization header" }),
+          { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
+      const token = authHeader.replace("Bearer ", "");
+      let callerId: string | null = null;
+      try {
+        const payloadB64 = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+        const payloadJson = JSON.parse(atob(payloadB64));
+        callerId = payloadJson.sub ?? null;
+      } catch {
+        callerId = null;
+      }
+
+      if (!callerId) {
+        return new Response(
+          JSON.stringify({ error: "Invalid or missing caller identity" }),
+          { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
+      const { error: deleteAuthError } = await supabase.auth.admin.deleteUser(userId);
+
+      if (deleteAuthError) {
+        return new Response(
+          JSON.stringify({ error: `Failed to delete auth user: ${stringifyError(deleteAuthError)}` }),
+          { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
+      return new Response(
+        JSON.stringify({ success: true, userId }),
+        { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+    // --- end delete-user action ---
+
     const {
       email,
       password,
