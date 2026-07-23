@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CalendarCheck, Loader2, Search } from "lucide-react";
+import { CalendarCheck, CalendarX, CircleCheck as CheckCircle2, Loader as Loader2, Search } from "lucide-react";
 import { format, parseISO } from "date-fns";
 import { PageHeader } from "@/components/shared/page-header";
 import { Badge } from "@/components/ui/badge";
@@ -24,6 +24,7 @@ interface AttendanceRow {
   id: string;
   member_id: string;
   checked_in_at: string;
+  checked_out_at: string | null;
 }
 
 interface AttendanceDisplayRow extends AttendanceRow {
@@ -32,7 +33,7 @@ interface AttendanceDisplayRow extends AttendanceRow {
 }
 
 const MEMBER_SELECT = "id, full_name, membership_plan, expiry_date";
-const ATTENDANCE_SELECT = "id, member_id, checked_in_at";
+const ATTENDANCE_SELECT = "id, member_id, checked_in_at, checked_out_at";
 
 function formatMembershipPlan(plan: string): string {
   return plan.charAt(0).toUpperCase() + plan.slice(1).toLowerCase();
@@ -59,7 +60,7 @@ export default function OwnerAttendance() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
-  const [checkingInMemberId, setCheckingInMemberId] = useState<string | null>(null);
+  const [actingMemberId, setActingMemberId] = useState<string | null>(null);
 
   const loadAttendanceData = useCallback(async () => {
     setLoading(true);
@@ -122,6 +123,14 @@ export default function OwnerAttendance() {
     loadAttendanceData();
   }, [loadAttendanceData]);
 
+  const todayAttendanceByMember = useMemo(() => {
+    const map = new Map<string, AttendanceRow>();
+    for (const record of attendanceHistory) {
+      map.set(record.member_id, record);
+    }
+    return map;
+  }, [attendanceHistory]);
+
   const filteredMembers = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
     if (!query) return members;
@@ -135,8 +144,8 @@ export default function OwnerAttendance() {
     });
   }, [members, searchQuery]);
 
-  const handleCheckIn = async (member: MemberRow) => {
-    setCheckingInMemberId(member.id);
+  const handleAttendanceAction = async (member: MemberRow) => {
+    setActingMemberId(member.id);
     setFeedback(null);
 
     const startOfDay = new Date();
@@ -144,49 +153,71 @@ export default function OwnerAttendance() {
     const endOfDay = new Date();
     endOfDay.setHours(23, 59, 59, 999);
 
-    const { data: existingAttendance, error: duplicateError } = await supabase
+    const { data: existingAttendance, error: lookupError } = await supabase
       .from("attendance")
-      .select("id")
+      .select(ATTENDANCE_SELECT)
       .eq("member_id", member.id)
       .gte("checked_in_at", startOfDay.toISOString())
       .lte("checked_in_at", endOfDay.toISOString())
-      .limit(1);
+      .limit(1)
+      .maybeSingle();
 
-    if (duplicateError) {
-      console.error("[OwnerAttendance] Failed to check for duplicate attendance", duplicateError);
-      setFeedback("Unable to check in right now. Please try again.");
-      setCheckingInMemberId(null);
+    if (lookupError) {
+      console.error("[OwnerAttendance] Failed to check for existing attendance", lookupError);
+      setFeedback("Unable to update attendance right now. Please try again.");
+      setActingMemberId(null);
       return;
     }
 
-    if ((existingAttendance as Array<{ id: string }> | null)?.length) {
-      setFeedback(`${member.full_name} is already checked in today.`);
-      setCheckingInMemberId(null);
+    const existing = existingAttendance as AttendanceRow | null;
+
+    if (!existing) {
+      const { error } = await supabase.from("attendance").insert({
+        member_id: member.id,
+        checked_in_at: new Date().toISOString(),
+      });
+
+      if (error) {
+        console.error("[OwnerAttendance] Failed to insert attendance record", error);
+        setFeedback("Unable to check in right now. Please try again.");
+        setActingMemberId(null);
+        return;
+      }
+
+      setFeedback(`${member.full_name} checked in successfully.`);
+      await loadAttendanceData();
+      setActingMemberId(null);
       return;
     }
 
-    const { error } = await supabase.from("attendance").insert({
-      member_id: member.id,
-      checked_in_at: new Date().toISOString(),
-    });
-
-    if (error) {
-      console.error("[OwnerAttendance] Failed to insert attendance record", error);
-      setFeedback("Unable to check in right now. Please try again.");
-      setCheckingInMemberId(null);
+    if (existing.checked_out_at) {
+      setFeedback(`${member.full_name} has already completed attendance for today.`);
+      setActingMemberId(null);
       return;
     }
 
-    setFeedback(`${member.full_name} checked in successfully.`);
+    const { error: updateError } = await supabase
+      .from("attendance")
+      .update({ checked_out_at: new Date().toISOString() })
+      .eq("id", existing.id);
+
+    if (updateError) {
+      console.error("[OwnerAttendance] Failed to update attendance record", updateError);
+      setFeedback("Unable to check out right now. Please try again.");
+      setActingMemberId(null);
+      return;
+    }
+
+    setFeedback(`${member.full_name} checked out successfully.`);
     await loadAttendanceData();
-    setCheckingInMemberId(null);
+    setActingMemberId(null);
   };
 
   return (
     <div className="flex flex-1 flex-col gap-6">
       <PageHeader
         title="Attendance"
-        description="Record and review today's member check-ins"
+        description="Record and review today's member check-ins and check-outs"
       />
 
       {feedback && (
@@ -202,7 +233,7 @@ export default function OwnerAttendance() {
               <div>
                 <CardTitle className="text-base">Members</CardTitle>
                 <CardDescription className="mt-0.5">
-                  Search and check in members for today
+                  Search and manage attendance for today
                 </CardDescription>
               </div>
             </div>
@@ -233,6 +264,20 @@ export default function OwnerAttendance() {
             ) : (
               filteredMembers.map((member) => {
                 const status = getMemberStatus(member.expiry_date);
+                const todayRecord = todayAttendanceByMember.get(member.id);
+                const isCheckedIn = !!todayRecord;
+                const isCheckedOut = !!todayRecord?.checked_out_at;
+                const isCompleted = isCheckedIn && isCheckedOut;
+                const isActing = actingMemberId === member.id;
+
+                const buttonLabel = isCompleted
+                  ? "Completed"
+                  : isCheckedOut
+                    ? "Completed"
+                    : isCheckedIn
+                      ? "Check Out"
+                      : "Check In";
+
                 return (
                   <div
                     key={member.id}
@@ -253,20 +298,40 @@ export default function OwnerAttendance() {
                         >
                           {status === "active" ? "Active" : "Expired"}
                         </Badge>
+                        {isCheckedIn && !isCheckedOut && (
+                          <Badge
+                            variant="secondary"
+                            className="border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-400"
+                          >
+                            Checked In
+                          </Badge>
+                        )}
+                        {isCompleted && (
+                          <Badge
+                            variant="secondary"
+                            className="border-slate-200 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800/40 dark:text-slate-400"
+                          >
+                            Completed
+                          </Badge>
+                        )}
                       </div>
                     </div>
                     <Button
                       size="sm"
                       className="gap-2"
-                      onClick={() => handleCheckIn(member)}
-                      disabled={checkingInMemberId === member.id}
+                      onClick={() => handleAttendanceAction(member)}
+                      disabled={isCompleted || isActing}
                     >
-                      {checkingInMemberId === member.id ? (
+                      {isActing ? (
                         <Loader2 className="size-4 animate-spin" />
+                      ) : isCompleted ? (
+                        <CheckCircle2 className="size-4" />
+                      ) : isCheckedIn ? (
+                        <CalendarX className="size-4" />
                       ) : (
                         <CalendarCheck className="size-4" />
                       )}
-                      Check In
+                      {buttonLabel}
                     </Button>
                   </div>
                 );
@@ -297,21 +362,34 @@ export default function OwnerAttendance() {
                   No attendance records yet.
                 </div>
               ) : (
-                attendanceHistory.map((record) => (
-                  <div key={record.id} className="rounded-lg border p-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <div>
-                        <p className="font-medium text-foreground">{record.full_name}</p>
-                        <p className="text-sm text-muted-foreground">
-                          {formatMembershipPlan(record.membership_plan)}
-                        </p>
+                attendanceHistory.map((record) => {
+                  const isCompleted = !!record.checked_out_at;
+                  return (
+                    <div key={record.id} className="rounded-lg border p-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <p className="font-medium text-foreground">{record.full_name}</p>
+                          <p className="text-sm text-muted-foreground">
+                            {formatMembershipPlan(record.membership_plan)}
+                          </p>
+                        </div>
+                        <div className="flex flex-col items-end gap-1">
+                          <p className="text-sm text-muted-foreground">
+                            {formatDisplayDateTime(record.checked_in_at)}
+                          </p>
+                          {isCompleted && (
+                            <Badge
+                              variant="secondary"
+                              className="border-slate-200 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800/40 dark:text-slate-400"
+                            >
+                              Out {formatDisplayDateTime(record.checked_out_at as string)}
+                            </Badge>
+                          )}
+                        </div>
                       </div>
-                      <p className="text-sm text-muted-foreground">
-                        {formatDisplayDateTime(record.checked_in_at)}
-                      </p>
                     </div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           </CardContent>
