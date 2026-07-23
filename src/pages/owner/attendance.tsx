@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CalendarCheck, CalendarX, CircleCheck as CheckCircle2, Loader as Loader2, Search } from "lucide-react";
+import { CalendarCheck, CalendarX, CircleCheck as CheckCircle2, Loader as Loader2, QrCode, Search } from "lucide-react";
 import { format, parseISO } from "date-fns";
 import { PageHeader } from "@/components/shared/page-header";
+import { QrScannerModal } from "@/components/shared/qr-scanner-modal";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -61,6 +62,7 @@ export default function OwnerAttendance() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [actingMemberId, setActingMemberId] = useState<string | null>(null);
+  const [scannerOpen, setScannerOpen] = useState(false);
 
   const loadAttendanceData = useCallback(async () => {
     setLoading(true);
@@ -218,6 +220,27 @@ export default function OwnerAttendance() {
       <PageHeader
         title="Attendance"
         description="Record and review today's member check-ins and check-outs"
+        action={
+          <Button variant="outline" className="gap-2" onClick={() => setScannerOpen(true)}>
+            <QrCode className="size-4" />
+            Scan QR
+          </Button>
+        }
+      />
+
+      <QrScannerModal
+        open={scannerOpen}
+        onOpenChange={setScannerOpen}
+        onMemberScanned={(memberId) => {
+          const match = members.find((m) => m.id === memberId);
+          if (!match) {
+            setFeedback("Member not found");
+            setScannerOpen(false);
+            return;
+          }
+          setScannerOpen(false);
+          void handleAttendanceAction(match);
+        }}
       />
 
       {feedback && (
