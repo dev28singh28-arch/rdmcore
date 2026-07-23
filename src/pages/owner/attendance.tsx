@@ -150,6 +150,12 @@ export default function OwnerAttendance() {
     setActingMemberId(member.id);
     setFeedback(null);
 
+    if (getMemberStatus(member.expiry_date) === "expired") {
+      setFeedback("Membership expired. Please renew membership before attendance.");
+      setActingMemberId(null);
+      return;
+    }
+
     const startOfDay = new Date();
     startOfDay.setHours(0, 0, 0, 0);
     const endOfDay = new Date();
