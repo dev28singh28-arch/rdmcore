@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Plus, Search, Loader2, CreditCard } from "lucide-react";
-import { format, parseISO } from "date-fns";
+import { addDays, format, parseISO } from "date-fns";
 import { PageHeader } from "@/components/shared/page-header";
 import { StatCard } from "@/components/shared/stat-card";
 import { Badge } from "@/components/ui/badge";
@@ -43,6 +43,7 @@ interface MemberRow {
   id: string;
   full_name: string;
   membership_plan: MembershipPlan;
+  expiry_date: string | null;
 }
 
 interface PaymentRow {
@@ -117,7 +118,7 @@ export default function OwnerPayments() {
 
     const { data: membersData, error: membersError } = await supabase
       .from("members")
-      .select("id, full_name, membership_plan")
+      .select("id, full_name, membership_plan, expiry_date")
       .order("full_name", { ascending: true });
 
     if (membersError) {
@@ -232,15 +233,63 @@ export default function OwnerPayments() {
       notes: form.notes.trim() || null,
     });
 
-    setSaving(false);
-
     if (error) {
       console.error("[OwnerPayments] Failed to insert payment", error);
+      setSaving(false);
       setFormError("Unable to save the payment right now. Please try again.");
       return;
     }
 
-    setSubmitMessage("Payment added successfully.");
+    let renewalMessage = "Payment added successfully.";
+
+    if (form.paymentStatus === "Paid") {
+      const member = members.find((m) => m.id === form.memberId);
+
+      if (member) {
+        const { data: planData, error: planError } = await supabase
+          .from("membership_plans")
+          .select("duration_days")
+          .eq("plan_name", member.membership_plan)
+          .maybeSingle();
+
+        if (planError || !planData) {
+          console.error("[OwnerPayments] Failed to load plan duration", planError);
+          renewalMessage =
+            "Payment saved, but the membership plan could not be found. Membership expiry was not updated.";
+        } else {
+          const durationDays = Number(planData.duration_days);
+          const today = new Date();
+          today.setHours(0, 0, 0, 0);
+
+          let baseDate = today;
+          if (member.expiry_date) {
+            const expiry = parseISO(member.expiry_date);
+            expiry.setHours(0, 0, 0, 0);
+            if (expiry >= today) {
+              baseDate = expiry;
+            }
+          }
+
+          const newExpiry = format(addDays(baseDate, durationDays), "yyyy-MM-dd");
+
+          const { error: updateError } = await supabase
+            .from("members")
+            .update({ expiry_date: newExpiry })
+            .eq("id", form.memberId);
+
+          if (updateError) {
+            console.error("[OwnerPayments] Failed to update expiry_date", updateError);
+            renewalMessage =
+              "Payment saved, but the membership expiry could not be updated. Please update it manually.";
+          } else {
+            renewalMessage = `Payment added successfully. Membership extended to ${format(parseISO(newExpiry), "MMM d, yyyy")}.`;
+          }
+        }
+      }
+    }
+
+    setSaving(false);
+    setSubmitMessage(renewalMessage);
     handleCloseDialog();
     await loadData();
   };
