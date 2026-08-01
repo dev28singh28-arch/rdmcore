@@ -147,12 +147,20 @@ function computeStatusFromExpiry(expiryDate: string): MemberStatus {
 function validateForm(form: MemberForm): FormErrors {
   const errors: FormErrors = {};
 
-  if (!form.fullName.trim()) {
+  const nameTrimmed = form.fullName.trim();
+  const namePattern = /^[a-zA-Z\s'.-]+$/;
+  if (!nameTrimmed) {
     errors.fullName = "Full name is required.";
+  } else if (nameTrimmed.length < 2 || !namePattern.test(nameTrimmed)) {
+    errors.fullName = "Name must contain only letters and valid separators.";
   }
 
+  const phoneDigits = form.phoneNumber.replace(/\D/g, "");
+  const phonePattern = /^[6-9][0-9]{9}$/;
   if (!form.phoneNumber.trim()) {
     errors.phoneNumber = "Phone number is required.";
+  } else if (!phonePattern.test(phoneDigits)) {
+    errors.phoneNumber = "Enter a valid 10-digit Indian mobile number.";
   }
 
   const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -314,7 +322,7 @@ export default function OwnerMembers() {
     const { data, error } = await supabase
       .from("staff")
       .select("id, full_name")
-      .eq("role", "Trainer")
+      .eq("role", "trainer")
       .order("full_name", { ascending: true });
 
     if (error) {
@@ -527,7 +535,12 @@ export default function OwnerMembers() {
   };
 
   const updateFormField = <K extends keyof MemberForm>(field: K, value: MemberForm[K]) => {
-    setForm((current) => ({ ...current, [field]: value }));
+    if (field === "phoneNumber") {
+      const digitsOnly = (value as string).replace(/\D/g, "").slice(0, 10);
+      setForm((current) => ({ ...current, [field]: digitsOnly }));
+    } else {
+      setForm((current) => ({ ...current, [field]: value }));
+    }
     setFormErrors((current) => ({ ...current, [field]: undefined }));
     setSubmitError(null);
   };
@@ -563,7 +576,18 @@ export default function OwnerMembers() {
     setSaving(false);
 
     if (error) {
-      setSubmitError(error.message);
+      if (error.code === "23505" || error.message?.includes("23505") || error.message?.includes("unique")) {
+        const msg = error.message.toLowerCase();
+        if (msg.includes("email")) {
+          setSubmitError("A member with this email already exists.");
+        } else if (msg.includes("phone")) {
+          setSubmitError("A member with this phone number already exists.");
+        } else {
+          setSubmitError("A member with these details already exists.");
+        }
+      } else {
+        setSubmitError(error.message);
+      }
       return;
     }
 
@@ -781,10 +805,11 @@ export default function OwnerMembers() {
                 <Input
                   id="phoneNumber"
                   type="tel"
+                  maxLength={10}
                   value={form.phoneNumber}
                   onChange={(event) => updateFormField("phoneNumber", event.target.value)}
                   aria-invalid={Boolean(formErrors.phoneNumber)}
-                  placeholder="Enter phone number"
+                  placeholder="Enter 10-digit mobile"
                 />
                 {formErrors.phoneNumber && <p className="text-sm text-destructive">{formErrors.phoneNumber}</p>}
               </div>
