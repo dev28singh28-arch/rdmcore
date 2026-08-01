@@ -354,24 +354,14 @@ export default function OwnerStaff() {
     setDeletingStaff(true);
     setDeleteError(null);
 
-    const { error } = await supabase
-      .from("staff")
-      .delete()
-      .eq("id", staffToDelete.id);
+    const { data, error } = await supabase.functions.invoke("delete-staff", {
+      body: { staffId: staffToDelete.id },
+    });
 
     setDeletingStaff(false);
 
-    if (error) {
-      setDeleteError("Unable to delete staff. Please try again.");
-      return;
-    }
-
-    const { error: fnError } = await supabase.functions.invoke("create-seed-user", {
-      body: { action: "delete-user", userId: staffToDelete.id },
-    });
-
-    if (fnError) {
-      setDeleteError("Staff record deleted, but failed to remove the login account. Please contact an administrator.");
+    if (error || (data && data.error)) {
+      setDeleteError(error?.message || data?.error || "Unable to permanently delete staff. Please try again.");
       return;
     }
 
@@ -841,3 +831,4 @@ export default function OwnerStaff() {
     </div>
   );
 }
+
