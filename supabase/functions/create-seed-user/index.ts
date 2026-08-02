@@ -218,6 +218,47 @@ Deno.serve(async (req: Request) => {
       );
     }
 
+    const authHeader = req.headers.get("Authorization");
+    if (!authHeader || !authHeader.startsWith("Bearer ")) {
+      return new Response(
+        JSON.stringify({ error: "Missing authorization header" }),
+        { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    const token = authHeader.slice(7);
+    const {
+      data: { user: callerUser },
+      error: callerAuthError,
+    } = await supabase.auth.getUser(token);
+
+    if (callerAuthError || !callerUser) {
+      return new Response(
+        JSON.stringify({ error: "Invalid or missing caller identity" }),
+        { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    const callerId = callerUser.id;
+
+    const { data: callerProfile, error: callerProfileError } = await supabase
+      .from("users")
+      .select("role, status")
+      .eq("id", callerId)
+      .single();
+
+    if (
+      callerProfileError ||
+      !callerProfile ||
+      callerProfile.role !== "owner" ||
+      callerProfile.status !== "active"
+    ) {
+      return new Response(
+        JSON.stringify({ error: "Forbidden: Owner privileges required" }),
+        { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
     const finalPassword = password;
 
     // Map UI role to users.role value
