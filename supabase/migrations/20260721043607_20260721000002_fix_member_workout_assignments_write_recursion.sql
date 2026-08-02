@@ -43,7 +43,7 @@ CREATE POLICY "insert_member_workout_assignments"
     EXISTS (
       SELECT 1 FROM members m
       WHERE m.id = member_workout_assignments.member_id
-        AND (m.user_id = auth.uid() OR m.trainer_id = auth.uid())
+        AND (m.trainer_id = auth.uid())
     )
   );
 
@@ -55,14 +55,14 @@ CREATE POLICY "update_member_workout_assignments"
     EXISTS (
       SELECT 1 FROM members m
       WHERE m.id = member_workout_assignments.member_id
-        AND (m.user_id = auth.uid() OR m.trainer_id = auth.uid())
+        AND (m.trainer_id = auth.uid())
     )
   )
   WITH CHECK (
     EXISTS (
       SELECT 1 FROM members m
       WHERE m.id = member_workout_assignments.member_id
-        AND (m.user_id = auth.uid() OR m.trainer_id = auth.uid())
+        AND (m.trainer_id = auth.uid())
     )
   );
 
@@ -74,6 +74,6 @@ CREATE POLICY "delete_member_workout_assignments"
     EXISTS (
       SELECT 1 FROM members m
       WHERE m.id = member_workout_assignments.member_id
-        AND (m.user_id = auth.uid() OR m.trainer_id = auth.uid())
+        AND (m.trainer_id = auth.uid())
     )
   );

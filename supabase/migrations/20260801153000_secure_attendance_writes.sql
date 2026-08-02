@@ -13,8 +13,8 @@ CREATE POLICY "insert_attendance"
   TO authenticated
   WITH CHECK (
     EXISTS (
-      SELECT 1 FROM public.user_roles
-      WHERE user_id = auth.uid()
+      SELECT 1 FROM public.users
+      WHERE id = auth.uid()
         AND role IN ('owner', 'receptionist')
     )
   );
@@ -25,15 +25,15 @@ CREATE POLICY "update_attendance"
   TO authenticated
   USING (
     EXISTS (
-      SELECT 1 FROM public.user_roles
-      WHERE user_id = auth.uid()
+      SELECT 1 FROM public.users
+      WHERE id = auth.uid()
         AND role IN ('owner', 'receptionist')
     )
   )
   WITH CHECK (
     EXISTS (
-      SELECT 1 FROM public.user_roles
-      WHERE user_id = auth.uid()
+      SELECT 1 FROM public.users
+      WHERE id = auth.uid()
         AND role IN ('owner', 'receptionist')
     )
   );
@@ -44,8 +44,8 @@ CREATE POLICY "delete_attendance"
   TO authenticated
   USING (
     EXISTS (
-      SELECT 1 FROM public.user_roles
-      WHERE user_id = auth.uid()
+      SELECT 1 FROM public.users
+      WHERE id = auth.uid()
         AND role IN ('owner', 'receptionist')
     )
   );
