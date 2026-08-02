@@ -133,6 +133,24 @@ Deno.serve(async (req: Request) => {
         );
       }
 
+      const { data: callerProfile, error: callerProfileError } = await supabase
+        .from("users")
+        .select("role, status")
+        .eq("id", callerId)
+        .single();
+
+      if (
+        callerProfileError ||
+        !callerProfile ||
+        callerProfile.role !== "owner" ||
+        callerProfile.status !== "active"
+      ) {
+        return new Response(
+          JSON.stringify({ error: "Forbidden: Owner privileges required" }),
+          { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
       const { error: deleteAuthError } = await supabase.auth.admin.deleteUser(userId);
 
       if (deleteAuthError) {
