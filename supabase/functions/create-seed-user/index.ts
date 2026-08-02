@@ -115,14 +115,10 @@ Deno.serve(async (req: Request) => {
       }
 
       const token = authHeader.replace("Bearer ", "");
-      let callerId: string | null = null;
-      try {
-        const payloadB64 = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
-        const payloadJson = JSON.parse(atob(payloadB64));
-        callerId = payloadJson.sub ?? null;
-      } catch {
-        callerId = null;
-      }
+      const { data: { user: caller }, error: callerAuthError } =
+        await supabase.auth.getUser(token);
+
+      const callerId = caller?.id ?? null;
 
       if (!callerId) {
         return new Response(
