@@ -145,6 +145,23 @@ Deno.serve(async (req: Request) => {
         );
       }
 
+      const { data: targetUser, error: targetError } = await supabase
+        .from("users")
+        .select("role")
+        .eq("id", userId)
+        .single();
+
+      if (
+        targetError ||
+        !targetUser ||
+        (targetUser.role !== "receptionist" && targetUser.role !== "trainer")
+      ) {
+        return new Response(
+          JSON.stringify({ error: "Forbidden: Invalid target role" }),
+          { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
       const { error: deleteAuthError } = await supabase.auth.admin.deleteUser(userId);
 
       if (deleteAuthError) {
