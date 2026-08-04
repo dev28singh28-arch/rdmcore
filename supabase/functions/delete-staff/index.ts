@@ -44,11 +44,17 @@ serve(async (req) => {
 
     const { data: callerProfile, error: profileError } = await supabaseAdmin
       .from('users')
-      .select('role, status')
+      .select('role, status, gym_id')
       .eq('id', callerUser.id)
       .single()
 
-    if (profileError || !callerProfile || callerProfile.role !== 'owner' || callerProfile.status !== 'active') {
+    if (
+      profileError ||
+      !callerProfile ||
+      callerProfile.role !== 'owner' ||
+      callerProfile.status !== 'active' ||
+      !callerProfile.gym_id
+    ) {
       return new Response(JSON.stringify({ error: 'Forbidden: Owner privileges required' }), {
         status: 403,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
@@ -72,13 +78,20 @@ serve(async (req) => {
 
     const { data: targetUser, error: targetError } = await supabaseAdmin
       .from('users')
-      .select('role')
+      .select('role, gym_id')
       .eq('id', staffId)
       .single()
 
     if (targetError || !targetUser) {
       return new Response(JSON.stringify({ error: 'Staff member not found' }), {
         status: 404,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      })
+    }
+
+    if (targetUser.gym_id !== callerProfile.gym_id) {
+      return new Response(JSON.stringify({ error: 'Forbidden: Cross-gym access denied' }), {
+        status: 403,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       })
     }

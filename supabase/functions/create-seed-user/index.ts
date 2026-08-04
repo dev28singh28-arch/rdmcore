@@ -77,6 +77,32 @@ Deno.serve(async (req: Request) => {
         );
       }
 
+      const { data: targetUser, error: targetUserError } = await supabase
+        .from("users")
+        .select("role, gym_id")
+        .eq("id", userId)
+        .single();
+
+      if (targetUserError || !targetUser) {
+        return new Response(
+          JSON.stringify({ error: "Target user not found" }),
+          { status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
+      const { data: callerProfile, error: callerProfileError } = await supabase
+        .from("users")
+        .select("role, status, gym_id")
+        .eq("id", callerId)
+        .single();
+
+      if (callerProfileError || !callerProfile || !callerProfile.gym_id || targetUser.gym_id !== callerProfile.gym_id) {
+        return new Response(
+          JSON.stringify({ error: "Forbidden: Cross-gym access denied" }),
+          { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
       const { error: updateAuthError } = await supabase.auth.admin.updateUserById(userId, {
         email: newEmail,
       });
@@ -129,7 +155,7 @@ Deno.serve(async (req: Request) => {
 
       const { data: callerProfile, error: callerProfileError } = await supabase
         .from("users")
-        .select("role, status")
+        .select("role, status, gym_id")
         .eq("id", callerId)
         .single();
 
@@ -137,7 +163,8 @@ Deno.serve(async (req: Request) => {
         callerProfileError ||
         !callerProfile ||
         callerProfile.role !== "owner" ||
-        callerProfile.status !== "active"
+        callerProfile.status !== "active" ||
+        !callerProfile.gym_id
       ) {
         return new Response(
           JSON.stringify({ error: "Forbidden: Owner privileges required" }),
@@ -147,17 +174,18 @@ Deno.serve(async (req: Request) => {
 
       const { data: targetUser, error: targetError } = await supabase
         .from("users")
-        .select("role")
+        .select("role, gym_id")
         .eq("id", userId)
         .single();
 
       if (
         targetError ||
         !targetUser ||
+        targetUser.gym_id !== callerProfile.gym_id ||
         (targetUser.role !== "receptionist" && targetUser.role !== "trainer")
       ) {
         return new Response(
-          JSON.stringify({ error: "Forbidden: Invalid target role" }),
+          JSON.stringify({ error: "Forbidden: Invalid target role or gym" }),
           { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
         );
       }
@@ -254,7 +282,7 @@ Deno.serve(async (req: Request) => {
 
     const { data: callerProfile, error: callerProfileError } = await supabase
       .from("users")
-      .select("role, status")
+      .select("role, status, gym_id")
       .eq("id", callerId)
       .single();
 
@@ -262,7 +290,8 @@ Deno.serve(async (req: Request) => {
       callerProfileError ||
       !callerProfile ||
       callerProfile.role !== "owner" ||
-      callerProfile.status !== "active"
+      callerProfile.status !== "active" ||
+      !callerProfile.gym_id
     ) {
       return new Response(
         JSON.stringify({ error: "Forbidden: Owner privileges required" }),
@@ -271,6 +300,7 @@ Deno.serve(async (req: Request) => {
     }
 
     const finalPassword = password;
+    const callerGymId = callerProfile.gym_id as string;
 
     // Map UI role to users.role value
     const userRole = role.trim().toLowerCase();
@@ -315,6 +345,7 @@ Deno.serve(async (req: Request) => {
             phone: phone ?? null,
             role: userRole,
             status: status ? status.toLowerCase() : "active",
+            gym_id: callerGymId,
           });
 
         if (profileError) {
@@ -322,13 +353,35 @@ Deno.serve(async (req: Request) => {
         }
         profileInserted = true;
 
-        const { error: memberLinkError } = await supabase
+        const { data: targetMember, error: targetMemberError } = await supabase
           .from("members")
-          .update({ user_id: userId })
-          .eq("id", memberId);
+          .select("id, gym_id")
+          .eq("id", memberId)
+          .single();
 
-        if (memberLinkError) {
-          throw new Error(`Member link error: ${stringifyError(memberLinkError)}`);
+        if (
+          targetMemberError ||
+          !targetMember ||
+          targetMember.gym_id !== callerGymId
+        ) {
+          if (profileInserted) {
+            await supabase.from("users").delete().eq("id", userId);
+          }
+          await supabase.auth.admin.deleteUser(userId);
+          return new Response(
+            JSON.stringify({ error: "Forbidden: Member must belong to the caller's gym" }),
+            { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+          );
+        }
+
+        const { error: memberLinkUpdateError } = await supabase
+          .from("members")
+          .update({ user_id: userId, gym_id: callerGymId })
+          .eq("id", memberId)
+          .eq("gym_id", callerGymId);
+
+        if (memberLinkUpdateError) {
+          throw new Error(`Member link error: ${stringifyError(memberLinkUpdateError)}`);
         }
 
         return new Response(
@@ -359,6 +412,7 @@ Deno.serve(async (req: Request) => {
           phone: phone ?? null,
           role: userRole,
           status: status ? status.toLowerCase() : "active",
+          gym_id: callerGymId,
         });
 
       if (profileError) {
@@ -382,6 +436,7 @@ Deno.serve(async (req: Request) => {
           address: address || null,
           emergency_contact: emergencyContact || null,
           status: status ?? "Active",
+          gym_id: callerGymId,
         })
         .select("id")
         .single();
