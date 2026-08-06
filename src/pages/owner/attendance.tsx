@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
+import { useAuth } from "@/lib/auth-context";
 import { supabase } from "@/lib/supabase";
 import { cn } from "@/lib/utils";
 
@@ -55,6 +56,7 @@ function getMemberStatus(expiryDate: string): MemberStatus {
 }
 
 export default function OwnerAttendance() {
+  const { profile } = useAuth();
   const [members, setMembers] = useState<MemberRow[]>([]);
   const [attendanceHistory, setAttendanceHistory] = useState<AttendanceDisplayRow[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
@@ -180,9 +182,16 @@ export default function OwnerAttendance() {
     const existing = existingAttendance as AttendanceRow | null;
 
     if (!existing) {
+      if (!profile?.gym_id) {
+        setFeedback("Unable to check in because gym is not linked to your account.");
+        setActingMemberId(null);
+        return;
+      }
+
       const { error } = await supabase.from("attendance").insert({
         member_id: member.id,
         checked_in_at: new Date().toISOString(),
+        gym_id: profile.gym_id,
       });
 
       if (error) {

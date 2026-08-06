@@ -4,6 +4,7 @@ import { RoleGuard, AuthRedirect } from "@/lib/role-guard";
 
 // Public
 import LoginPage from "@/pages/public/login";
+import RegisterPage from "@/pages/public/register";
 import NotFoundPage from "@/pages/not-found";
 
 // Owner
@@ -52,6 +53,7 @@ export function App() {
 
           {/* Public */}
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/register" element={<RegisterPage />} />
 
           {/* Owner */}
           <Route element={<RoleGuard allowedRole="owner" />}>

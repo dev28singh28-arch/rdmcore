@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { useNavigate, useLocation } from "react-router-dom";
+import { Link, useNavigate, useLocation } from "react-router-dom";
 import { Dumbbell, Eye, EyeOff, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,7 +9,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { ModeToggle } from "@/components/mode-toggle";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth-context";
-import { CURRENT_CLIENT } from "@/constants/app";
 import type { UserRole } from "@/types";
 
 const DASHBOARD_PATHS: Record<UserRole, string> = {
@@ -94,9 +93,8 @@ export default function LoginPage() {
           </div>
           <div className="text-center">
             <h1 className="text-2xl font-bold tracking-tight text-foreground">
-              {CURRENT_CLIENT.name}
+              Gym Management SaaS by RDM Core
             </h1>
-            <p className="text-sm text-muted-foreground">Powered by RDM Core</p>
           </div>
         </div>
 
@@ -185,7 +183,9 @@ export default function LoginPage() {
             <p className="text-center text-[11px] text-muted-foreground">
               Don't have an account?
               <br />
-              Please contact your gym administrator.
+              <Link to="/register" className="font-medium text-primary hover:underline">
+                Register as a gym owner
+              </Link>
             </p>
           </CardContent>
         </Card>

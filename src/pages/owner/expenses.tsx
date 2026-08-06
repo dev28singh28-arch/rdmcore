@@ -49,6 +49,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
+import { useAuth } from "@/lib/auth-context";
 import { supabase } from "@/lib/supabase";
 import { cn } from "@/lib/utils";
 
@@ -201,6 +202,7 @@ function ExpenseActionsMenu({
 }
 
 export default function OwnerReports() {
+  const { profile } = useAuth();
   const [expenses, setExpenses] = useState<ExpenseRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -396,7 +398,12 @@ export default function OwnerReports() {
     if (editingExpenseId) {
       result = await supabase.from("expenses").update(payload).eq("id", editingExpenseId).select().maybeSingle();
     } else {
-      result = await supabase.from("expenses").insert(payload).select().maybeSingle();
+      if (!profile?.gym_id) {
+        setSaving(false);
+        setSubmitError("Unable to add expense because gym is not linked to your account.");
+        return;
+      }
+      result = await supabase.from("expenses").insert({ ...payload, gym_id: profile.gym_id }).select().maybeSingle();
     }
 
     setSaving(false);

@@ -254,7 +254,7 @@ function MemberActionsMenu({
 }
 
 export default function OwnerMembers() {
-  const { role } = useAuth();
+  const { role, profile } = useAuth();
   const canDelete = role === "owner";
   const [members, setMembers] = useState<MemberRow[]>([]);
   const [plans, setPlans] = useState<PlanOption[]>([]);
@@ -322,7 +322,7 @@ export default function OwnerMembers() {
     const { data, error } = await supabase
       .from("staff")
       .select("id, full_name")
-      .eq("role", "trainer")
+      .eq("role", "Trainer")
       .order("full_name", { ascending: true });
 
     if (error) {
@@ -570,7 +570,12 @@ export default function OwnerMembers() {
     if (editingMemberId) {
       ({ error } = await supabase.from("members").update(payload).eq("id", editingMemberId));
     } else {
-      ({ error } = await supabase.from("members").insert(payload));
+      if (!profile?.gym_id) {
+        setSaving(false);
+        setSubmitError("Unable to add member because gym is not linked to your account.");
+        return;
+      }
+      ({ error } = await supabase.from("members").insert({ ...payload, gym_id: profile.gym_id }));
     }
 
     setSaving(false);

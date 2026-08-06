@@ -31,6 +31,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
+import { useAuth } from "@/lib/auth-context";
 import { Spinner } from "@/components/ui/spinner";
 import { supabase } from "@/lib/supabase";
 
@@ -100,6 +101,7 @@ function formatDate(date: string): string {
 }
 
 export default function OwnerPayments() {
+  const { profile } = useAuth();
   const [members, setMembers] = useState<MemberRow[]>([]);
   const [payments, setPayments] = useState<PaymentDisplayRow[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
@@ -224,6 +226,12 @@ export default function OwnerPayments() {
     setSaving(true);
     setFormError(null);
 
+    if (!profile?.gym_id) {
+      setSaving(false);
+      setFormError("Unable to add payment because gym is not linked to your account.");
+      return;
+    }
+
     const { error } = await supabase.from("payments").insert({
       member_id: form.memberId,
       amount: Number(form.amount),
@@ -231,6 +239,7 @@ export default function OwnerPayments() {
       payment_method: form.paymentMethod,
       payment_status: form.paymentStatus,
       notes: form.notes.trim() || null,
+      gym_id: profile.gym_id,
     });
 
     if (error) {

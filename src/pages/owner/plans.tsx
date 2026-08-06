@@ -47,6 +47,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
+import { useAuth } from "@/lib/auth-context";
 import { supabase } from "@/lib/supabase";
 import { cn } from "@/lib/utils";
 
@@ -187,6 +188,7 @@ function PlanActionsMenu({
 }
 
 export default function OwnerPlans() {
+  const { profile } = useAuth();
   const [plans, setPlans] = useState<PlanRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -351,7 +353,16 @@ export default function OwnerPlans() {
     if (editingPlanId) {
       result = await supabase.from("membership_plans").update(payload).eq("id", editingPlanId).select().maybeSingle();
     } else {
-      result = await supabase.from("membership_plans").insert(payload).select().maybeSingle();
+      if (!profile?.gym_id) {
+        setSaving(false);
+        setSubmitError("Unable to create plan because gym is not linked to your account.");
+        return;
+      }
+      result = await supabase
+        .from("membership_plans")
+        .insert({ ...payload, gym_id: profile.gym_id })
+        .select()
+        .maybeSingle();
     }
 
     setSaving(false);

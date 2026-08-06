@@ -25,7 +25,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     async (userId: string): Promise<UserProfile | null> => {
       const { data, error } = await supabase
         .from("users")
-        .select("id, full_name, email, phone, role, status, created_at")
+        .select("id, full_name, email, phone, gym_id, role, status, created_at")
         .eq("id", userId)
         .maybeSingle();
 
@@ -33,7 +33,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         console.error("Failed to fetch user profile:", error.message);
         return null;
       }
-      return data as UserProfile | null;
+
+      if (!data) {
+        return null;
+      }
+
+      let gymName: string | null = null;
+      if (data.gym_id) {
+        const { data: gymData, error: gymError } = await supabase
+          .from("gyms")
+          .select("name")
+          .eq("id", data.gym_id)
+          .maybeSingle();
+
+        if (!gymError) {
+          gymName = gymData?.name ?? null;
+        }
+      }
+
+      return {
+        ...(data as UserProfile),
+        gym_id: data.gym_id ?? null,
+        gym_name: gymName,
+      };
     },
     []
   );

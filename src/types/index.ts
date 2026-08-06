@@ -5,6 +5,8 @@ export interface UserProfile {
   full_name: string;
   email: string;
   phone: string | null;
+  gym_id?: string | null;
+  gym_name?: string | null;
   role: UserRole;
   status: "active" | "inactive";
   created_at: string;

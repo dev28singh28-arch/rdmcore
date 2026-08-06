@@ -48,7 +48,7 @@ export function AppSidebar({ navGroups }: AppSidebarProps) {
           </div>
           <div className="flex min-w-0 flex-col group-data-[collapsible=icon]:hidden">
             <span className="truncate text-sm font-semibold text-foreground">
-              {CURRENT_CLIENT.name}
+              {profile?.gym_name || CURRENT_CLIENT.name}
             </span>
             <span className="truncate text-xs text-muted-foreground">
               RDM Core
