@@ -61,7 +61,7 @@ export default function SuperadminGymsPage() {
           apikey: import.meta.env.VITE_SUPABASE_ANON_KEY,
           Authorization: `Bearer ${accessToken}`,
         },
-        body: JSON.stringify({ action: "update-status", gymId, status }),
+        body: JSON.stringify({ action: "update-status", gymId, gym_id: gymId, status }),
       }
     );
 
@@ -70,7 +70,7 @@ export default function SuperadminGymsPage() {
       | null;
 
     if (!response.ok || !payload?.success) {
-      throw new Error(payload?.error || payload?.message || "Unable to update gym status.");
+      throw new Error(payload?.error || payload?.message || `Unable to update gym status (${response.status}).`);
     }
 
     return payload.gym ?? null;

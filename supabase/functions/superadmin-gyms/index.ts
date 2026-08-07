@@ -24,10 +24,10 @@ Deno.serve(async (req: Request) => {
   }
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
-  const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? Deno.env.get("SERVICE_ROLE_KEY");
+  const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
 
   if (!supabaseUrl || !serviceRoleKey) {
-    return jsonResponse({ success: false, message: "Server configuration error" }, 500);
+    return jsonResponse({ success: false, message: "Missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY" }, 500);
   }
 
   const authHeader = req.headers.get("Authorization");
@@ -36,20 +36,30 @@ Deno.serve(async (req: Request) => {
   }
 
   const token = authHeader.slice(7);
-  const supabase = createClient(supabaseUrl, serviceRoleKey, {
+
+  const supabaseCaller = createClient(supabaseUrl, serviceRoleKey, {
+    global: {
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    },
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+
+  const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
 
   const {
     data: { user: callerUser },
     error: callerAuthError,
-  } = await supabase.auth.getUser(token);
+  } = await supabaseCaller.auth.getUser();
 
   if (callerAuthError || !callerUser) {
     return jsonResponse({ success: false, message: "Unauthorized caller" }, 401);
   }
 
-  const { data: callerProfile, error: profileError } = await supabase
+  const { data: callerProfile, error: profileError } = await supabaseAdmin
     .from("users")
     .select("role, status, gym_id")
     .eq("id", callerUser.id)
@@ -64,7 +74,7 @@ Deno.serve(async (req: Request) => {
     return jsonResponse({ success: false, message: "Forbidden: Superadmin privileges required" }, 403);
   }
 
-  let body: { action?: string; gymId?: string; status?: string };
+  let body: { action?: string; gymId?: string; gym_id?: string; status?: string };
   try {
     body = await req.json();
   } catch {
@@ -72,7 +82,7 @@ Deno.serve(async (req: Request) => {
   }
 
   if (body.action === "list") {
-    const { data: gyms, error: gymsError } = await supabase
+    const { data: gyms, error: gymsError } = await supabaseAdmin
       .from("gyms")
       .select("id, name, slug, status, created_at")
       .order("created_at", { ascending: false });
@@ -85,7 +95,7 @@ Deno.serve(async (req: Request) => {
     let ownerByGymId = new Map<string, { full_name: string | null; email: string | null }>();
 
     if (gymIds.length > 0) {
-      const { data: owners, error: ownersError } = await supabase
+      const { data: owners, error: ownersError } = await supabaseAdmin
         .from("users")
         .select("gym_id, full_name, email, created_at")
         .eq("role", "owner")
@@ -118,23 +128,50 @@ Deno.serve(async (req: Request) => {
   }
 
   if (body.action === "update-status") {
-    if (!body.gymId || !body.status) {
+    const gymId = (body.gymId ?? body.gym_id ?? "").trim();
+    const nextStatus = (body.status ?? "").trim().toLowerCase();
+
+    if (!gymId || !nextStatus) {
       return jsonResponse({ success: false, message: "gymId and status are required" }, 400);
     }
 
-    if (body.status !== "active" && body.status !== "suspended") {
+    if (nextStatus !== "active" && nextStatus !== "suspended") {
       return jsonResponse({ success: false, message: "Invalid status" }, 400);
     }
 
-    const { data: updatedGym, error: updateError } = await supabase
+    const { error: updateError } = await supabaseAdmin
       .from("gyms")
-      .update({ status: body.status })
-      .eq("id", body.gymId)
-      .select("id, status")
-      .single();
+      .update({ status: nextStatus })
+      .eq("id", gymId);
 
-    if (updateError || !updatedGym) {
-      return jsonResponse({ success: false, message: "Unable to update gym status" }, 400);
+    if (updateError) {
+      return jsonResponse({
+        success: false,
+        message: updateError.message || "Unable to update gym status",
+        code: updateError.code ?? null,
+        details: updateError.details ?? null,
+        hint: updateError.hint ?? null,
+      }, 400);
+    }
+
+    const { data: updatedGym, error: fetchError } = await supabaseAdmin
+      .from("gyms")
+      .select("id, status")
+      .eq("id", gymId)
+      .maybeSingle();
+
+    if (fetchError) {
+      return jsonResponse({
+        success: false,
+        message: fetchError.message || "Unable to load updated gym status",
+        code: fetchError.code ?? null,
+        details: fetchError.details ?? null,
+        hint: fetchError.hint ?? null,
+      }, 400);
+    }
+
+    if (!updatedGym) {
+      return jsonResponse({ success: false, message: "Gym not found" }, 404);
     }
 
     return jsonResponse({ success: true, gym: updatedGym });
