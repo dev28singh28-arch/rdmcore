@@ -13,6 +13,7 @@ type RegisterOwnerPayload = {
   email?: string;
   password?: string;
   phone?: string;
+  inviteCode?: string;
 };
 
 function jsonResponse(body: Record<string, unknown>, status = 200): Response {
@@ -65,6 +66,7 @@ Deno.serve(async (req: Request) => {
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? Deno.env.get("SERVICE_ROLE_KEY");
+  const ownerRegistrationInviteCode = Deno.env.get("OWNER_REGISTRATION_INVITE_CODE")?.trim();
 
   if (!supabaseUrl || !serviceRoleKey) {
     console.error("register-owner missing required env", {
@@ -86,9 +88,14 @@ Deno.serve(async (req: Request) => {
   const ownerFullName = payload.ownerFullName?.trim() ?? "";
   const email = payload.email?.trim().toLowerCase() ?? "";
   const password = payload.password ?? "";
+  const inviteCode = payload.inviteCode?.trim() ?? "";
 
   if (!gymName || !ownerFullName || !email || !password) {
     return jsonResponse({ success: false, message: "Missing required fields" }, 400);
+  }
+
+  if (!ownerRegistrationInviteCode || inviteCode !== ownerRegistrationInviteCode) {
+    return jsonResponse({ success: false, message: "Invalid invite code" }, 403);
   }
 
   if (!isValidEmail(email)) {
@@ -107,6 +114,40 @@ Deno.serve(async (req: Request) => {
   let createdAuthUserId: string | null = null;
 
   try {
+    const { data: existingUser, error: existingUserError } = await supabase
+      .from("users")
+      .select("id")
+      .eq("email", email)
+      .limit(1);
+
+    if (existingUserError) {
+      console.error("register-owner failed at users preflight", {
+        message: existingUserError.message,
+      });
+      return jsonResponse({ success: false, message: "Unable to register owner" }, 400);
+    }
+
+    if ((existingUser?.length ?? 0) > 0) {
+      return jsonResponse({ success: false, message: "Email already exists" }, 409);
+    }
+
+    const { data: existingGym, error: existingGymError } = await supabase
+      .from("gyms")
+      .select("id")
+      .eq("name", gymName)
+      .limit(1);
+
+    if (existingGymError) {
+      console.error("register-owner failed at gyms preflight", {
+        message: existingGymError.message,
+      });
+      return jsonResponse({ success: false, message: "Unable to register owner" }, 400);
+    }
+
+    if ((existingGym?.length ?? 0) > 0) {
+      return jsonResponse({ success: false, message: "Gym name already exists" }, 409);
+    }
+
     const baseSlug = slugify(gymName);
 
     let gymInsertError: { code?: string; message?: string } | null = null;

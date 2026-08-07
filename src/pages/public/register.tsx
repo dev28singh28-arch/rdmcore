@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { Dumbbell, Eye, EyeOff } from "lucide-react";
+import { Dumbbell, Eye, EyeOff, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { ModeToggle } from "@/components/mode-toggle";
+import { supabase } from "@/lib/supabase";
 
 export default function RegisterPage() {
   const [gymName, setGymName] = useState("");
@@ -14,12 +15,51 @@ export default function RegisterPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [phone, setPhone] = useState("");
+  const [inviteCode, setInviteCode] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setMessage("Registration backend coming next.");
+    setError(null);
+    setMessage(null);
+    setLoading(true);
+
+    try {
+      const { data, error: fnError } = await supabase.functions.invoke("register-owner", {
+        body: {
+          gymName,
+          ownerFullName: fullName,
+          email,
+          password,
+          phone,
+          inviteCode,
+        },
+      });
+
+      if (fnError) {
+        throw new Error(fnError.message);
+      }
+
+      if (!data?.success) {
+        throw new Error(data?.message ?? "Registration failed");
+      }
+
+      setMessage(data?.message ?? "Owner registered successfully.");
+      setGymName("");
+      setFullName("");
+      setEmail("");
+      setPassword("");
+      setPhone("");
+      setInviteCode("");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Registration failed";
+      setError(msg);
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -131,14 +171,39 @@ export default function RegisterPage() {
                 />
               </div>
 
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="inviteCode">Invite code</Label>
+                <Input
+                  id="inviteCode"
+                  type="text"
+                  value={inviteCode}
+                  onChange={(e) => setInviteCode(e.target.value)}
+                  placeholder="Enter invite code"
+                  required
+                />
+              </div>
+
+              {error && (
+                <p className="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                  {error}
+                </p>
+              )}
+
               {message && (
                 <p className="rounded-md bg-primary/10 px-3 py-2 text-xs text-primary">
                   {message}
                 </p>
               )}
 
-              <Button type="submit" className="mt-1 w-full">
-                Register Owner
+              <Button type="submit" className="mt-1 w-full" disabled={loading}>
+                {loading ? (
+                  <>
+                    <Loader2 className="size-4 animate-spin" />
+                    Registering...
+                  </>
+                ) : (
+                  "Register Owner"
+                )}
               </Button>
             </form>
 
