@@ -12,6 +12,7 @@ import { useAuth } from "@/lib/auth-context";
 import type { UserRole } from "@/types";
 
 const DASHBOARD_PATHS: Record<UserRole, string> = {
+  superadmin: "/superadmin/gyms",
   owner: "/owner/dashboard",
   receptionist: "/receptionist/dashboard",
   trainer: "/trainer/dashboard",

@@ -1,6 +1,15 @@
 import { LayoutDashboard, Users, UserCog, CreditCard, CalendarCheck, ChartBar as BarChart3, Settings, User, QrCode, Dumbbell, ClipboardList, Receipt, BadgeCheck, UserCheck, FileText } from "lucide-react";
 import type { NavGroup } from "@/types";
 
+export const SUPERADMIN_NAV: NavGroup[] = [
+  {
+    label: "Admin",
+    items: [
+      { label: "Gyms", href: "/superadmin/gyms", icon: UserCog },
+    ],
+  },
+];
+
 export const OWNER_NAV: NavGroup[] = [
   {
     label: "Overview",

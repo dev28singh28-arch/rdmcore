@@ -2,6 +2,7 @@ import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "@/lib/auth-context";
 import { AppLayout } from "@/components/layout/app-layout";
 import {
+  SUPERADMIN_NAV,
   OWNER_NAV,
   RECEPTIONIST_NAV,
   TRAINER_NAV,
@@ -17,6 +18,7 @@ interface RoleGuardProps {
 }
 
 const NAV_MAP: Record<UserRole, NavGroup[]> = {
+  superadmin: SUPERADMIN_NAV,
   owner: OWNER_NAV,
   receptionist: RECEPTIONIST_NAV,
   trainer: TRAINER_NAV,
@@ -24,6 +26,7 @@ const NAV_MAP: Record<UserRole, NavGroup[]> = {
 };
 
 const DASHBOARD_PATHS: Record<UserRole, string> = {
+  superadmin: "/superadmin/gyms",
   owner: "/owner/dashboard",
   receptionist: "/receptionist/dashboard",
   trainer: "/trainer/dashboard",

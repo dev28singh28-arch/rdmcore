@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Navigate, Routes, Route } from "react-router-dom";
 import { AuthProvider } from "@/lib/auth-context";
 import { RoleGuard, AuthRedirect } from "@/lib/role-guard";
 
@@ -43,6 +43,9 @@ import MemberPayments from "@/pages/member/payments";
 import MemberAttendance from "@/pages/member/attendance";
 import MemberProfile from "@/pages/member/profile";
 
+// Superadmin
+import SuperadminGyms from "@/pages/superadmin/gyms";
+
 export function App() {
   return (
     <AuthProvider>
@@ -54,6 +57,12 @@ export function App() {
           {/* Public */}
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
+
+          {/* Superadmin */}
+          <Route element={<RoleGuard allowedRole="superadmin" />}>
+            <Route path="/superadmin/gyms" element={<SuperadminGyms />} />
+            <Route path="/superadmin/profile" element={<Navigate to="/superadmin/gyms" replace />} />
+          </Route>
 
           {/* Owner */}
           <Route element={<RoleGuard allowedRole="owner" />}>
